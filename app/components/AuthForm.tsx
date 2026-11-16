@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { FunctionsHttpError } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/client'
 import { NIVEAUX, NIVEAUX_SCOLAIRES } from '@/lib/niveaux'
+import { normaliserTelephone } from '@/lib/telephone'
 import SelectListe from './SelectListe'
 
 type Tab = 'connexion' | 'inscription'
@@ -36,11 +37,13 @@ export default function AuthForm() {
   const [pseudo, setPseudo] = useState('')
   const [signUpEmail, setSignUpEmail] = useState('')
   const [signUpPassword, setSignUpPassword] = useState('')
+  const [telephone, setTelephone] = useState('')
   const [niveauScolaire, setNiveauScolaire] = useState('')
   const [niveau, setNiveau] = useState('')
 
   const inscriptionIncomplete =
     !prenom.trim() || !nom.trim() || !pseudo.trim() || !signUpEmail.trim() || !signUpPassword ||
+    !telephone.trim() ||
     !niveauScolaire || !niveau
 
   function switchTab(t: Tab) {
@@ -98,6 +101,12 @@ export default function AuthForm() {
   async function handleSignUp(e: React.FormEvent) {
     e.preventDefault()
     if (inscriptionIncomplete) return
+    // Stocké en base sous la forme 33 + 9 chiffres (lib/telephone.ts) : sert aux messages WhatsApp
+    const tel = normaliserTelephone(telephone)
+    if (!tel.ok) {
+      setError(tel.erreur)
+      return
+    }
     setLoading(true)
     setError(null)
     // Le trigger handle_new_user recopie ces métadonnées dans user_profile.
@@ -105,7 +114,7 @@ export default function AuthForm() {
       email: signUpEmail,
       password: signUpPassword,
       options: {
-        data: { prenom, nom, pseudo: pseudo.trim(), niveau_scolaire: niveauScolaire, niveau },
+        data: { prenom, nom, pseudo: pseudo.trim(), niveau_scolaire: niveauScolaire, niveau, telephone: tel.numero },
       },
     })
     if (error) {
@@ -174,6 +183,7 @@ export default function AuthForm() {
           <Field label="Pseudo" type="text" value={pseudo} onChange={setPseudo} placeholder="@jdupont" />
           <Field label="Email" type="email" value={signUpEmail} onChange={setSignUpEmail} placeholder="toi@exemple.com" />
           <Field label="Mot de passe" type="password" value={signUpPassword} onChange={setSignUpPassword} placeholder="••••••••" />
+          <Field label="Téléphone (WhatsApp)" type="tel" value={telephone} onChange={setTelephone} placeholder="06 12 34 56 78" />
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-gray-700 mb-1">Classe</label>
