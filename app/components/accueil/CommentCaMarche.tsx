@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import EscalierPixels from './EscalierPixels'
 
 // Section « Comment ça marche » de la page d'accueil (visiteur), sous le hero.
@@ -59,6 +60,53 @@ const RANGEES: { phrase: string; apprendrez: string; visuel: React.ReactNode }[]
   },
 ]
 
+const INCLUS = [
+  'La bibliothèque de problèmes et de feuilles d’entraînement, avec leurs corrigés',
+  'Un parcours qui vous dit quoi travailler, problème après problème',
+  'Le suivi de la progression et le classement',
+  'Le forum pour poser vos questions',
+  'Un relevé d’activité chaque semaine pour les parents',
+]
+
+// Carte « Tarif » en fin de section. Le bouton reprend la cible d'inscription
+// existante (/?mode=inscription, cf. AuthForm) ; <a> plutôt que <Link> : on est
+// déjà sur /, et AuthForm ne lit le paramètre qu'au montage.
+function Tarif() {
+  return (
+    <div className="mx-auto max-w-md space-y-5 rounded-2xl border border-border bg-surface px-6 py-7">
+      <div className="space-y-1 text-center">
+        <p className="text-xs font-semibold text-accent">Tarif</p>
+        <p className="font-serif text-4xl text-text-primary">50{NBSP}€ / mois</p>
+        <p className="text-sm text-text-secondary">
+          Sans engagement — résiliable à tout moment depuis votre profil.
+        </p>
+      </div>
+
+      <ul className="list-disc space-y-1 pl-5 text-sm leading-relaxed text-text-secondary">
+        {INCLUS.map((item) => (
+          <li key={item}>{item}</li>
+        ))}
+      </ul>
+
+      <a
+        href="/?mode=inscription"
+        className="block w-full rounded-xl bg-accent px-6 py-3 text-center text-base font-semibold text-white transition-opacity hover:opacity-90"
+      >
+        S’inscrire à Monstro
+      </a>
+
+      <p className="text-center text-xs leading-relaxed text-gray-400">
+        Paiement sécurisé par Stripe (carte bancaire ou prélèvement SEPA). Droit de rétractation de 14 jours. Voir
+        les{' '}
+        <Link href="/cgv" className="underline-offset-2 hover:underline">
+          conditions générales de vente
+        </Link>
+        .
+      </p>
+    </div>
+  )
+}
+
 function Tuile({ fond, className, children }: { fond: string; className: string; children: React.ReactNode }) {
   return (
     <div className={`aspect-[3/2] w-full max-w-[360px] overflow-hidden rounded-2xl ${fond} ${className}`}>
@@ -92,6 +140,8 @@ export default function CommentCaMarche() {
           )
         })}
       </ol>
+
+      <Tarif />
     </section>
   )
 }
