@@ -29,7 +29,7 @@
 // - f a son tour si (A(f) + 1) × (rythme − 1) ≤ P(f) : rythme 5 donne
 //   pppp C pppp C… (premier chaotique après 4 exercices du parcours),
 //   rythme 2 donne p C p C…
-// - Prochaine action, dans l'ordre : activité en cours → REPRENDRE ; parcours
+// - Prochaine action, dans l'ordre : activité en cours → S'ENTRAÎNER (reprise) ; parcours
 //   terminé → « Parcours terminé » ; première feuille chaotique (par ordre)
 //   qui a son tour et un problème non fait → ce problème ; sinon la prochaine
 //   action du parcours.

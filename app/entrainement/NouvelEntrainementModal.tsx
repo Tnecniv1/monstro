@@ -28,17 +28,21 @@ function cheminFeuille(feuille: Feuille): string {
 }
 
 // feuilleInitialeId / exoInitial (optionnels) : la modale s'ouvre directement
-// sur le choix de l'exercice, pré-rempli (COMMENCER de l'accueil parcours).
+// sur le choix de l'exercice, pré-rempli (S'ENTRAÎNER de l'accueil parcours, ou ✦).
+// suggere : feuille et exercice choisis par Monstro. Mode suggestion tant que la
+// feuille initiale n'a pas été remplacée par un choix à la main (même identique).
 export default function NouvelEntrainementModal({
   userId,
   onClose,
   feuilleInitialeId,
   exoInitial,
+  suggere = false,
 }: {
   userId: string
   onClose: () => void
   feuilleInitialeId?: string
   exoInitial?: number
+  suggere?: boolean
 }) {
   const router = useRouter()
   const supabase = createClient()
@@ -52,6 +56,10 @@ export default function NouvelEntrainementModal({
   const [refExo, setRefExo] = useState<number>(1)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Feuille choisie à la main dans la liste : fin du mode suggestion.
+  const [choixManuel, setChoixManuel] = useState(false)
+  // Numéro modifié par l'utilisateur : la pastille « suggéré » disparaît.
+  const [numeroModifie, setNumeroModifie] = useState(false)
 
   useEffect(() => {
     Promise.all([
@@ -95,10 +103,13 @@ export default function NouvelEntrainementModal({
     })
   }, [feuilles, focusIds, showFocusOnly, recherche])
 
+  const modeSuggestion = suggere && !choixManuel && !!feuille && feuille.id === feuilleInitialeId
+
   function choisirFeuille(f: Feuille) {
     setFeuille(f)
     setRefExo(1)
     setError(null)
+    setChoixManuel(true)
     setStep('exercice')
   }
 
@@ -202,24 +213,39 @@ export default function NouvelEntrainementModal({
         {/* Étape 2 : choisir l'exercice */}
         {step === 'exercice' && feuille && (
           <div className="px-6 py-6 space-y-6 flex-1">
-            <div className="space-y-1">
-              <p className="text-xs text-gray-400 uppercase tracking-wide">Feuille sélectionnée</p>
-              <p className="text-sm text-gray-700">{cheminFeuille(feuille) || '—'}</p>
-            </div>
+            {modeSuggestion ? (
+              <p className="text-xs text-gray-400 uppercase tracking-wide">
+                <span className="text-accent">✦</span> Suggéré par Monstro
+              </p>
+            ) : (
+              <div className="space-y-1">
+                <p className="text-xs text-gray-400 uppercase tracking-wide">Feuille sélectionnée</p>
+                <p className="text-sm text-gray-700">{cheminFeuille(feuille) || '—'}</p>
+              </div>
+            )}
 
             <div className="space-y-2">
               <label className="block text-sm font-medium text-gray-700">
                 Numéro d&apos;exercice
                 <span className="ml-1 font-normal text-gray-400">(1 – {feuille.volume})</span>
               </label>
-              <input
-                type="number"
-                min={1}
-                max={feuille.volume}
-                value={refExo}
-                onChange={(e) => setRefExo(Number(e.target.value))}
-                className="w-full rounded-lg border border-gray-300 px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-black"
-              />
+              <div className="relative">
+                <input
+                  type="number"
+                  min={1}
+                  max={feuille.volume}
+                  value={refExo}
+                  onChange={(e) => { setRefExo(Number(e.target.value)); setNumeroModifie(true) }}
+                  className={`w-full rounded-lg border border-gray-300 px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-black ${
+                    modeSuggestion && !numeroModifie ? 'pr-24' : ''
+                  }`}
+                />
+                {modeSuggestion && !numeroModifie && (
+                  <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-500">
+                    suggéré
+                  </span>
+                )}
+              </div>
             </div>
 
             {error && <p className="text-sm text-red-600">{error}</p>}
@@ -236,7 +262,7 @@ export default function NouvelEntrainementModal({
                 disabled={loading || refExo < 1 || refExo > feuille.volume}
                 className="flex-1 rounded-xl bg-black py-4 text-base font-medium text-white hover:bg-gray-800 active:bg-gray-700 disabled:opacity-50 transition-colors"
               >
-                {loading ? 'Création…' : 'Commencer'}
+                {loading ? 'Création…' : 'S’entraîner'}
               </button>
             </div>
           </div>

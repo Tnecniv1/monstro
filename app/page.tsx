@@ -13,8 +13,8 @@ import LandingPage from './components/LandingPage'
 import AccueilParcours from './components/accueil/AccueilParcours'
 import ProchaineAction, { type EtatProchaineAction } from './components/accueil/ProchaineAction'
 import { chargerParcoursEleve } from '@/lib/parcours/charger'
-import { calculerProgression, joursRestants } from '@/lib/parcours/progression'
-import { choisirProchaineAction } from '@/lib/parcours/accompagnement'
+import { joursRestants } from '@/lib/parcours/progression'
+import { evaluerParcours } from '@/lib/parcours/suggestion'
 
 export const metadata: Metadata = {
   title: 'Monstro — Apprendre à raisonner.',
@@ -83,23 +83,16 @@ export default async function HomePage() {
       return null
     }),
   ])
-  const progression = parcoursAccueil ? calculerProgression(parcoursAccueil.etapes, parcoursAccueil.exercices, parcoursAccueil.etapeDepartId) : null
+  const evaluation = parcoursAccueil ? evaluerParcours(parcoursAccueil) : null
+  const progression = evaluation?.progression ?? null
   // J-n de l'objectif (J+n une fois la date passée, J-0 le jour même) ; seulement avec une date.
   const jours = parcoursAccueil?.dateObjectif ? joursRestants(parcoursAccueil.dateObjectif) : null
   const compteARebours = jours === null ? null : jours >= 0 ? `J-${jours}` : `J+${-jours}`
   let prochaineAction: EtatProchaineAction = { type: 'aucune' }
   if (parcoursAccueil && progression) {
-    // Règles dans lib/parcours/accompagnement.ts : REPRENDRE, Parcours
+    // Règles dans lib/parcours/accompagnement.ts : activité en cours, Parcours
     // terminé, problème chaotique quand une feuille a son tour, sinon le parcours.
-    const action = choisirProchaineAction({
-      etapes: parcoursAccueil.etapes,
-      progression,
-      chaotiques: parcoursAccueil.chaotiques,
-      exercices: parcoursAccueil.exercices,
-      faitsDates: parcoursAccueil.faitsDates,
-      assigneLe: parcoursAccueil.assigneLe,
-      activiteEnCours: parcoursAccueil.activiteEnCours,
-    })
+    const action = evaluation?.action ?? null
     if (action?.type === 'en_cours')
       prochaineAction = exerciceEnCours
         ? { type: 'en_cours', exo: exerciceEnCours.exo, titre: exerciceEnCours.titre }

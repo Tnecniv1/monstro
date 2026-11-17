@@ -681,7 +681,7 @@ function EtapeIntroduction({
       ) : (
         !script && (
           <p className="rounded-2xl border border-border bg-surface p-4 text-sm text-text-muted">
-            Sur l’accueil, appuie sur COMMENCER : Monstro choisit pour toi la feuille et l’exercice.
+            Sur l’accueil, appuie sur S’ENTRAÎNER : Monstro choisit pour toi la feuille et l’exercice.
           </p>
         )
       )}

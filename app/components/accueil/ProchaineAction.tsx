@@ -17,9 +17,9 @@ const CHAOTIQUE_FOND = '#FDEEE9'
 const bouton =
   'block w-full rounded-2xl bg-accent py-4 text-center text-base font-bold uppercase tracking-wide text-white transition-opacity hover:opacity-90'
 
-// Carte « Prochaine action » de l'accueil parcours. COMMENCER mène à
+// Carte « Prochaine action » de l'accueil parcours. S'ENTRAÎNER mène à
 // /entrainement?feuille=&exo=, qui ouvre la modale de création pré-remplie.
-// Entraînement ou correction déjà en cours : REPRENDRE.
+// Entraînement ou correction déjà en cours : S'ENTRAÎNER, vers /entrainement.
 export default function ProchaineAction({ etat }: { etat: EtatProchaineAction }) {
   if (etat.type === 'aucune') return null
 
@@ -40,7 +40,7 @@ export default function ProchaineAction({ etat }: { etat: EtatProchaineAction })
             <p className="text-xl font-extrabold text-text-primary">Entraînement en cours</p>
           )}
           <Link href="/entrainement" className={bouton}>
-            Reprendre
+            S’entraîner
           </Link>
         </>
       )}
@@ -61,7 +61,7 @@ export default function ProchaineAction({ etat }: { etat: EtatProchaineAction })
             href={`/entrainement?feuille=${encodeURIComponent(etat.feuilleId)}&exo=${etat.exo}`}
             className={bouton}
           >
-            Commencer
+            S’entraîner
           </Link>
         </>
       )}
@@ -80,7 +80,7 @@ export default function ProchaineAction({ etat }: { etat: EtatProchaineAction })
             href={`/entrainement?feuille=${encodeURIComponent(etat.feuilleId)}&exo=${etat.exo}`}
             className={bouton}
           >
-            Commencer
+            S’entraîner
           </Link>
         </>
       )}

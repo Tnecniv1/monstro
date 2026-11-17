@@ -4,9 +4,10 @@ import { createClient } from '@/lib/supabase/server'
 import EntrainementClient from './EntrainementClient'
 import EnonceFlottant from '../components/enonce/EnonceFlottant'
 import { chargerExerciceEnCours } from '@/lib/exerciceEnCours'
+import { calculerSuggestion } from '@/lib/parcours/suggestion'
 import type { Entrainement } from './CarteEntrainement'
 
-// ?feuille=<id>&exo=<n> (COMMENCER de l'accueil parcours) : modale pré-remplie.
+// ?feuille=<id>&exo=<n> (S'ENTRAÎNER de l'accueil parcours) : modale pré-remplie.
 function lirePreselection(searchParams: { [key: string]: string | string[] | undefined }) {
   const feuille = Array.isArray(searchParams.feuille) ? searchParams.feuille[0] : searchParams.feuille
   const exoBrut = Array.isArray(searchParams.exo) ? searchParams.exo[0] : searchParams.exo
@@ -54,11 +55,17 @@ export default async function EntrainementPage({
 
   const entrainements = (data ?? []) as unknown as Entrainement[]
 
-  // Énoncé flottant : lu après l'expiration des corrections ci-dessus.
-  const exerciceEnCours = await chargerExerciceEnCours(supabase, user.id).catch((e: Error) => {
-    console.error('[entrainement] exercice en cours', e.message)
-    return null
-  })
+  // Énoncé flottant et suggestion ✦ : lus après l'expiration des corrections ci-dessus.
+  const [exerciceEnCours, suggestion] = await Promise.all([
+    chargerExerciceEnCours(supabase, user.id).catch((e: Error) => {
+      console.error('[entrainement] exercice en cours', e.message)
+      return null
+    }),
+    calculerSuggestion(supabase, user.id).catch((e: Error) => {
+      console.error('[entrainement] suggestion', e.message)
+      return null
+    }),
+  ])
 
   const enCours = entrainements.find((e) => e.statut === 'en_cours') ?? null
 
@@ -89,6 +96,7 @@ export default async function EntrainementPage({
           termines={termines}
           canStartCorrection={canStartCorrection}
           preselection={lirePreselection(searchParams)}
+          suggestion={suggestion}
         />
       </div>
       <EnonceFlottant exercice={exerciceEnCours} userId={user.id} />

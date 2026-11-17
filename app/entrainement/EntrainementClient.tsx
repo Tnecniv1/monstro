@@ -16,14 +16,18 @@ export default function EntrainementClient({
   termines,
   canStartCorrection,
   preselection = null,
+  suggestion = null,
 }: {
   userId: string
   enCours: Entrainement | null
   correctionEnCours: Entrainement | null
   termines: Entrainement[]
   canStartCorrection: boolean
-  // ?feuille=&exo= reçus de l'accueil parcours (COMMENCER).
+  // ?feuille=&exo= reçus de l'accueil parcours (S'ENTRAÎNER).
   preselection?: { feuilleId: string; exo: number } | null
+  // Prochain exercice calculé par lib/parcours/suggestion.ts (bouton ✦).
+  // null pendant une activité en cours : le bouton ✦ est alors masqué.
+  suggestion?: { feuilleId: string; exo: number } | null
 }) {
   const router = useRouter()
   const [modalOpen, setModalOpen] = useState(false)
@@ -41,6 +45,7 @@ export default function EntrainementClient({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   const [vue, setVue] = useState<Vue>('liste')
+  const activiteEnCours = !!enCours || !!correctionEnCours
 
   return (
     <>
@@ -67,15 +72,31 @@ export default function EntrainementClient({
         </div>
       </div>
 
-      <NouvelEntrainementButton
-        disabled={!!enCours || !!correctionEnCours}
-        onOpen={() => { setModalPreselection(null); setModalOpen(true) }}
-      />
+      {/* ✦ : 68 px = hauteur du bouton voisin (py-5 + ligne de 24 px + bordures),
+          étiré à la même hauteur par le flex : carré. */}
+      <div className="flex gap-3">
+        <NouvelEntrainementButton
+          disabled={activiteEnCours}
+          onOpen={() => { setModalPreselection(null); setModalOpen(true) }}
+        />
+        {suggestion && (
+          <button
+            onClick={() => { setModalPreselection(suggestion); setModalOpen(true) }}
+            disabled={activiteEnCours}
+            aria-label="Laisser Monstro choisir le prochain exercice"
+            title="Laisser Monstro choisir le prochain exercice"
+            className="w-[68px] shrink-0 rounded-xl border-2 border-dashed border-border text-xl text-accent transition-colors hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            ✦
+          </button>
+        )}
+      </div>
       {modalOpen && (
         <NouvelEntrainementModal
           userId={userId}
           feuilleInitialeId={modalPreselection?.feuilleId}
           exoInitial={modalPreselection?.exo}
+          suggere={modalPreselection !== null}
           onClose={() => { setModalOpen(false); setModalPreselection(null) }}
         />
       )}
