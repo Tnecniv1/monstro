@@ -8,7 +8,7 @@ export const RECUPERATION_PATHS = ['/identifiants-oublies', '/auth/confirm', '/r
 
 // Routes accessibles sans authentification (correspondance exacte)
 export const PUBLIC_PATHS = new Set([
-  '/', '/mentions-legales', '/privacy', '/robots.txt', '/sitemap.xml',
+  '/', '/mentions-legales', '/cgv', '/privacy', '/robots.txt', '/sitemap.xml',
   ...RECUPERATION_PATHS,
 ])
 

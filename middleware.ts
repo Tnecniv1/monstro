@@ -9,11 +9,11 @@ import { urlPublique } from '@/lib/urlPublique'
 const ANCIEN_HOST = 'monstro.onrender.com'
 
 // Routes accessibles sans plan payant (+ /login déjà géré en-dessous)
-const WHITELIST = new Set(['/', '/profil', '/login', '/mentions-legales', '/privacy', ...RECUPERATION_PATHS])
+const WHITELIST = new Set(['/', '/profil', '/login', '/mentions-legales', '/cgv', '/privacy', ...RECUPERATION_PATHS])
 
 // Pages de la liste blanche jamais redirigées vers l'onboarding (les routes
 // /api et /auth ne le sont pas non plus : voir plus bas).
-const HORS_ONBOARDING = new Set(['/login', '/mentions-legales', '/privacy', '/robots.txt', '/sitemap.xml', ...RECUPERATION_PATHS])
+const HORS_ONBOARDING = new Set(['/login', '/mentions-legales', '/cgv', '/privacy', '/robots.txt', '/sitemap.xml', ...RECUPERATION_PATHS])
 
 export async function middleware(request: NextRequest) {
   // Routes cron et webhooks Twilio : pas de session, authentifiées dans la route elle-même

@@ -15,6 +15,10 @@ export default function VitrineShell({ children }: { children: React.ReactNode }
           Mentions légales
         </Link>
         <span aria-hidden="true">·</span>
+        <Link href="/cgv" className="hover:text-gray-600 transition-colors">
+          CGV
+        </Link>
+        <span aria-hidden="true">·</span>
         <Link href="/privacy" className="hover:text-gray-600 transition-colors">
           Confidentialité
         </Link>

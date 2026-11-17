@@ -179,14 +179,28 @@ export default function AbonnementCard() {
               {invoking ? 'Redirection…' : 'Gérer mon abonnement'}
             </button>
           ) : (
-            <button
-              onClick={handleCheckout}
-              disabled={invoking}
-              className="bg-accent text-bg rounded-[10px] px-4 py-2.5 text-[13px] font-semibold w-full transition-opacity"
-              style={{ cursor: invoking ? 'not-allowed' : 'pointer', opacity: invoking ? 0.6 : 1 }}
-            >
-              {invoking ? 'Redirection…' : "S’abonner — 50 €/mois"}
-            </button>
+            <>
+              <button
+                onClick={handleCheckout}
+                disabled={invoking}
+                className="bg-accent text-bg rounded-[10px] px-4 py-2.5 text-[13px] font-semibold w-full transition-opacity"
+                style={{ cursor: invoking ? 'not-allowed' : 'pointer', opacity: invoking ? 0.6 : 1 }}
+              >
+                {invoking ? 'Redirection…' : "S’abonner — 50 €/mois"}
+              </button>
+              <p className="text-xs text-text-muted m-0">
+                Sans engagement. En vous abonnant, vous acceptez les{' '}
+                <a
+                  href="/cgv"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-accent hover:underline"
+                >
+                  conditions générales de vente
+                </a>{' '}
+                et demandez l’accès immédiat au service.
+              </p>
+            </>
           )}
 
           {error && <p className="text-xs text-danger m-0">{error}</p>}

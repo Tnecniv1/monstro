@@ -5,7 +5,7 @@ import { getVoyage } from '@/lib/voyage'
 
 // / + /voyage (si publié) + chaque section ayant au moins un article publié + ses articles.
 export default function sitemap(): MetadataRoute.Sitemap {
-  const entries: MetadataRoute.Sitemap = [{ url: `${SITE_URL}/` }]
+  const entries: MetadataRoute.Sitemap = [{ url: `${SITE_URL}/` }, { url: `${SITE_URL}/cgv` }]
   if (getVoyage()) entries.push({ url: `${SITE_URL}/voyage` })
 
   for (const section of SECTIONS) {
