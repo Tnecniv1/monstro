@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { getUser } from '@/lib/supabase/getUser'
 import { createClient } from '@/lib/supabase/server'
+import { formaterTelephone } from '@/lib/telephone'
 import AgoraPersonalView, { type PersonalReferent } from './AgoraPersonalView'
 
 export default async function AgoraPage() {
@@ -37,7 +38,7 @@ export default async function AgoraPage() {
         <AgoraPersonalView
           eleveId={user.id}
           initial={referents}
-          profil={{ prenom: profil?.prenom ?? '', nom: profil?.nom ?? '', telephone: profil?.telephone ?? '' }}
+          profil={{ prenom: profil?.prenom ?? '', nom: profil?.nom ?? '', telephone: formaterTelephone(profil?.telephone) }}
         />
       </div>
     </div>

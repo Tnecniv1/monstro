@@ -2,6 +2,7 @@ import { Suspense } from 'react'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
+import { formaterTelephone } from '@/lib/telephone'
 import ProfilClient from './ProfilClient'
 import AbonnementCard from './AbonnementCard'
 import SoldeJetons from '@/app/components/SoldeJetons'
@@ -57,7 +58,7 @@ export default async function ProfilPage() {
           nom={profile?.nom ?? ''}
           prenom={profile?.prenom ?? ''}
           avatarUrl={profile?.avatar_url ?? null}
-          telephone={profile?.telephone ?? ''}
+          telephone={formaterTelephone(profile?.telephone)}
           dateNaissance={profile?.date_naissance ?? ''}
           ville={profile?.ville ?? ''}
           niveauScolaire={profile?.niveau_scolaire ?? ''}

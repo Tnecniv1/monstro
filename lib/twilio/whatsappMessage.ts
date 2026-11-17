@@ -17,9 +17,21 @@ function extension(contentType: string): string {
   return EXTENSIONS[type] ?? (type.split('/')[1]?.replace(/[^a-z0-9]/g, '') || 'bin')
 }
 
+// Libellés enregistrés quand le texte d'un modèle n'a pas pu être lu (et, pour le rapport, par
+// les anciennes versions) : la synchronisation Twilio les remplace par le texte réellement reçu.
+export const LIBELLES_AUTOMATIQUES = {
+  rapport: 'Rapport hebdomadaire envoyé',
+  bienvenue: 'Message de bienvenue envoyé',
+  relance_eleve: 'Relance élève (J+2) envoyée',
+  alerte_parents: 'Alerte parents (J+3) envoyée',
+  reprise_parents: 'Message de reprise envoyé aux parents',
+} as const
+
 export type LigneWhatsApp = {
   telephone: string
   referent_id: string | null
+  // Fil de l'élève (prioritaire sur le fil du numéro) : messages automatiques élève et réponses
+  eleve_id?: string | null
   sens: 'entrant' | 'sortant'
   contenu: string | null
   media_path: string | null
@@ -52,6 +64,64 @@ export async function chargerIndexReferents(supabase: SupabaseClient): Promise<(
   return (telephone) => index.get(telephone) ?? null
 }
 
+/** Numéro normalisé → ids des élèves ayant ce numéro (plusieurs si partagé). */
+export async function chargerIndexEleves(supabase: SupabaseClient): Promise<(telephone: string) => string[]> {
+  const { data, error } = await supabase.from('user_profile').select('id, telephone').eq('role', 'etudiant').not('telephone', 'is', null)
+  if (error) throw new Error(`Élèves illisibles : ${error.message}`)
+  const index = new Map<string, string[]>()
+  for (const e of data ?? []) {
+    const tel = normaliserTelephone(e.telephone ?? '')
+    if (tel) index.set(tel, [...(index.get(tel) ?? []), e.id])
+  }
+  return (telephone) => index.get(telephone) ?? []
+}
+
+export type IndexContacts = {
+  referent: (telephone: string) => string | null
+  eleves: (telephone: string) => string[]
+}
+
+export async function chargerIndexContacts(supabase: SupabaseClient): Promise<IndexContacts> {
+  const [referent, eleves] = await Promise.all([chargerIndexReferents(supabase), chargerIndexEleves(supabase)])
+  return { referent, eleves }
+}
+
+export type Attribution = { referent_id: string | null; eleve_id: string | null }
+
+/**
+ * Fil d'un message reçu de `telephone` :
+ * - numéro d'un seul élève, d'aucun suiveur → fil de l'élève ;
+ * - numéro d'aucun élève → fil du suiveur (ou numéro inconnu) ;
+ * - numéro partagé (élève et suiveur, ou plusieurs élèves) → fil du dernier message sortant vers
+ *   ce numéro, celui auquel la personne répond ; sans message sortant, fil du suiveur.
+ * `avant` : date du message reçu (import de l'historique), pour ne regarder que les envois antérieurs.
+ */
+export async function attribuerNumero(
+  supabase: SupabaseClient,
+  index: IndexContacts,
+  telephone: string,
+  avant?: string,
+): Promise<Attribution> {
+  const referent = index.referent(telephone)
+  const eleves = index.eleves(telephone)
+  if (eleves.length === 0) return { referent_id: referent, eleve_id: null }
+  if (!referent && eleves.length === 1) return { referent_id: null, eleve_id: eleves[0] }
+
+  let q = supabase
+    .from('whatsapp_message')
+    .select('referent_id, eleve_id')
+    .eq('telephone', telephone)
+    .eq('sens', 'sortant')
+    .order('created_at', { ascending: false })
+    .limit(1)
+  if (avant) q = q.lte('created_at', avant)
+  const { data, error } = await q.maybeSingle()
+  if (error) throw new Error(`whatsapp_message : ${error.message}`)
+  if (data?.eleve_id) return { referent_id: null, eleve_id: data.eleve_id }
+  if (data?.referent_id) return { referent_id: data.referent_id, eleve_id: null }
+  return referent ? { referent_id: referent, eleve_id: null } : { referent_id: null, eleve_id: null }
+}
+
 /**
  * Télécharge un média Twilio (basic auth) et le range dans whatsapp-media sous {telephone}/{sid}.{ext}.
  * Renvoie le chemin, ou null en cas d'échec (journalisé) : le message est enregistré quand même.
@@ -78,8 +148,9 @@ async function archiverMedia(
 }
 
 /**
- * Enregistre un message reçu (lu_le null) : normalise le numéro, rapproche le suiveur, archive le
- * premier média. Un MessageSid déjà présent est ignoré avant tout téléchargement.
+ * Enregistre un message reçu (lu_le null) : normalise le numéro, le rattache au fil d'un élève ou
+ * d'un suiveur (attribuerNumero), archive le premier média. Un MessageSid déjà présent est ignoré
+ * avant tout téléchargement.
  */
 export async function enregistrerMessageEntrant(
   supabase: SupabaseClient,
@@ -88,7 +159,7 @@ export async function enregistrerMessageEntrant(
     body: string | null
     sid: string
     media: { url: string; contentType: string | null } | null
-    trouverReferent: (telephone: string) => string | null
+    index: IndexContacts
     createdAt?: string
   },
 ): Promise<boolean> {
@@ -96,10 +167,11 @@ export async function enregistrerMessageEntrant(
   if (existant) return false
 
   const telephone = normaliserTelephone(m.from)
+  const fil = await attribuerNumero(supabase, m.index, telephone, m.createdAt)
   const media_path = m.media ? await archiverMedia(supabase, { ...m.media, telephone, sid: m.sid }) : null
   return insererMessageWhatsApp(supabase, {
     telephone,
-    referent_id: m.trouverReferent(telephone),
+    ...fil,
     sens: 'entrant',
     contenu: m.body || null,
     media_path,

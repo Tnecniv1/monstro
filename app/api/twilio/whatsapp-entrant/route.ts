@@ -1,10 +1,10 @@
-// Webhook Twilio des messages WhatsApp reçus (réponses des parents au numéro d'envoi des rapports).
+// Webhook Twilio des messages WhatsApp reçus (réponses des parents et des élèves au numéro Monstro).
 // Sans session : authentifié par la signature X-Twilio-Signature, calculée par Twilio sur l'URL
 // publique ci-dessous (et non sur l'URL interne derrière le proxy Render).
 import { NextResponse, type NextRequest } from 'next/server'
 import twilio from 'twilio'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { chargerIndexReferents, enregistrerMessageEntrant } from '@/lib/twilio/whatsappMessage'
+import { chargerIndexContacts, enregistrerMessageEntrant } from '@/lib/twilio/whatsappMessage'
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
       body: Body ?? null,
       sid: MessageSid,
       media: Number(params.NumMedia ?? 0) > 0 && MediaUrl0 ? { url: MediaUrl0, contentType: MediaContentType0 ?? null } : null,
-      trouverReferent: await chargerIndexReferents(supabase),
+      index: await chargerIndexContacts(supabase),
     })
   } catch (e) {
     console.error('[whatsapp entrant]', MessageSid, (e as Error).message)

@@ -7,16 +7,26 @@
 // ouvre un nouvel épisode : les compteurs repartent d'eux-mêmes. Chaque décision est enregistrée
 // dans `relance`, dont les index uniques empêchent tout doublon : le job peut tourner plusieurs
 // fois le même jour sans rien renvoyer.
+//
+// Règle de démarrage (RELANCES_ABSENCES_DEPUIS) : les jours d'absence sont comptés à partir de
+// max(derniere_session, mise en service). Une absence commencée avant la mise en service est donc
+// relancée normalement, comme si elle avait commencé ce jour-là.
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { chargerEligibiliteAgora } from '@/lib/agora/eligibilite'
 import { maintenantParis } from '@/lib/agora/planning'
 import { SITE_URL } from '@/lib/site'
 import { normaliserTelephone } from '@/lib/telephone'
 import { envoyerModeleWhatsApp } from '@/lib/twilio/envoi'
-import { insererMessageWhatsApp } from '@/lib/twilio/whatsappMessage'
+import { normaliserTelephone as normaliserTelTwilio } from '@/lib/twilio/telephone'
+import { LIBELLES_AUTOMATIQUES, insererMessageWhatsApp } from '@/lib/twilio/whatsappMessage'
 
 export type TypeRelance = 'bienvenue' | 'relance_eleve' | 'alerte_parents' | 'reprise_parents'
-type StatutIgnore = 'ignore_sans_telephone' | 'ignore_sans_parcours' | 'ignore_sans_referent' | 'ignore_mode_sms'
+type StatutIgnore =
+  | 'ignore_sans_telephone'
+  | 'ignore_sans_parcours'
+  | 'ignore_sans_referent'
+  | 'ignore_mode_sms'
+  | 'ignore_numero_parent'
 export type StatutRelance = 'envoye' | 'erreur' | 'dry_run' | StatutIgnore
 
 type LigneRelance = {
@@ -57,6 +67,12 @@ export type OptionsRelances = {
   verificationQuotidienne: boolean
   /** Restreindre le traitement à un seul élève (tests). */
   eleveId?: string
+  /**
+   * Mise en service des relances d'absence (RELANCES_ABSENCES_DEPUIS, 'YYYY-MM-DD') : les jours
+   * d'absence sont comptés à partir de max(derniere_session, cette date). null = pas de règle de
+   * démarrage (simulation seulement : la route refuse le mode réel sans cette date).
+   */
+  absencesDepuis: string | null
 }
 
 // ContentSid de chaque modèle WhatsApp validé
@@ -65,14 +81,6 @@ export const VARIABLES_MODELES: Record<TypeRelance, string> = {
   relance_eleve: 'TWILIO_TPL_RELANCE_ELEVE',
   alerte_parents: 'TWILIO_TPL_ALERTE_PARENTS',
   reprise_parents: 'TWILIO_TPL_REPRISE_PARENTS',
-}
-
-// Texte enregistré dans whatsapp_message (messagerie du Suivi)
-const CONTENUS: Record<TypeRelance, string> = {
-  bienvenue: 'Message de bienvenue envoyé',
-  relance_eleve: 'Relance élève (J+2) envoyée',
-  alerte_parents: 'Alerte parents (J+3) envoyée',
-  reprise_parents: 'Message de reprise envoyé aux parents',
 }
 
 const PAUSE_ENTRE_ENVOIS_MS = 300
@@ -181,9 +189,12 @@ async function traiterEnvoi(
   try {
     await insererMessageWhatsApp(supabase, {
       telephone: tel.numero,
+      // Message au suiveur → son fil ; message à l'élève → fil de l'élève
       referent_id: m.dest.referentId,
+      eleve_id: m.dest.referentId ? null : m.eleveId,
       sens: 'sortant',
-      contenu: CONTENUS[m.type],
+      // Texte tel que reçu ; libellé seulement si le modèle n'a pas pu être lu
+      contenu: res.texte ?? LIBELLES_AUTOMATIQUES[m.type],
       media_path: null,
       media_type: null,
       rapport_id: null,
@@ -237,7 +248,7 @@ async function traiter(supabase: SupabaseClient, opts: OptionsRelances): Promise
   const profils = ((profilsBruts ?? []) as Profil[]).filter((p) => !fauxIds.has(p.id))
 
   await traiterBienvenues(ctx, profils)
-  if (opts.verificationQuotidienne) await verifierAbsences(ctx, profils, opts.aujourdhui)
+  if (opts.verificationQuotidienne) await verifierAbsences(ctx, profils, opts.aujourdhui, opts.absencesDepuis)
 
   const bilan: Record<string, number> = {}
   for (const d of ctx.decisions) for (const e of d.envois) bilan[e.statut] = (bilan[e.statut] ?? 0) + 1
@@ -316,7 +327,7 @@ async function traiterBienvenues(ctx: Contexte, profils: Profil[]) {
 
 type Suiveur = { id: string; nom: string; telephone: string | null; mode: string | null; actif: boolean }
 
-async function verifierAbsences(ctx: Contexte, profils: Profil[], aujourdhui: string) {
+async function verifierAbsences(ctx: Contexte, profils: Profil[], aujourdhui: string, absencesDepuis: string | null) {
   const { supabase } = ctx
   const motifBlocage = await chargerEligibiliteAgora(supabase)
   const actifs = profils.filter((p) => motifBlocage(p.id) === null)
@@ -349,7 +360,7 @@ async function verifierAbsences(ctx: Contexte, profils: Profil[], aujourdhui: st
 
   for (const p of actifs) {
     try {
-      await verifierEleve(ctx, p, aujourdhui, parcoursDe.get(p.id) ?? null, suiveursDe.get(p.id) ?? [])
+      await verifierEleve(ctx, p, aujourdhui, absencesDepuis, parcoursDe.get(p.id) ?? null, suiveursDe.get(p.id) ?? [])
     } catch (e) {
       // Un élève en erreur n'empêche pas les suivants ; le prochain passage reprendra
       noter(ctx, { eleveId: p.id, eleve: nomEleve(p), etape: 'quotidien', decision: 'erreur', raison: (e as Error).message, envois: [] })
@@ -373,6 +384,7 @@ async function verifierEleve(
   ctx: Contexte,
   p: Profil,
   aujourdhui: string,
+  absencesDepuis: string | null,
   nomParcours: string | null,
   suiveurs: Suiveur[],
 ) {
@@ -384,8 +396,7 @@ async function verifierEleve(
     noter(ctx, { ...base, etape: 'quotidien', decision: 'rien', raison: "ni session ni date d'inscription", envois: [] })
     return
   }
-  const jours = joursEntre(episode, aujourdhui)
-  if (jours < 0) {
+  if (episode > aujourdhui) {
     noter(ctx, { ...base, etape: 'quotidien', decision: 'rien', raison: 'inscrit après la date simulée', envois: [] })
     return
   }
@@ -432,24 +443,40 @@ async function verifierEleve(
   const relanceEleve = lignes.some((l) => l.type === 'relance_eleve' && l.episode_debut === episode)
   const alerte = lignes.some((l) => l.type === 'alerte_parents' && l.episode_debut === episode)
 
-  if (jours < 2) {
-    noter(ctx, { ...base, etape, decision: 'rien', raison: `J+${jours} (${origine})`, envois: [] })
+  // Règle de démarrage (RELANCES_ABSENCES_DEPUIS) : décompte à partir de
+  // max(derniere_session, mise en service), pour tous les élèves. Aucun épisode n'est ignoré ;
+  // l'épisode reste identifié par la date de sa dernière session (ou de l'inscription).
+  const anterieur = absencesDepuis !== null && episode < absencesDepuis
+  const jours = joursEntre(anterieur ? absencesDepuis! : episode, aujourdhui)
+  const contexte = anterieur ? `${origine}, décompte depuis la mise en service le ${absencesDepuis}` : origine
+
+  if (jours < 0) {
+    noter(ctx, { ...base, etape, decision: 'rien', raison: `date simulée antérieure à la mise en service (${contexte})`, envois: [] })
+  } else if (jours < 2) {
+    noter(ctx, { ...base, etape, decision: 'rien', raison: `J+${jours} (${contexte})`, envois: [] })
   } else if (!relanceEleve) {
+    // Numéro de l'élève identique à celui d'un de ses suiveurs : la relance « élève » arriverait chez
+    // le parent. Pas de relance J+2 ; l'alerte parents J+3 partira normalement.
+    const telEleve = normaliserTelephone(p.telephone ?? '')
+    const numeroParent =
+      telEleve.ok && suiveurs.some((s) => normaliserTelTwilio(s.telephone ?? '') === telEleve.numero)
     const envoi = await traiterEnvoi(ctx, {
       eleveId: p.id,
       type: 'relance_eleve',
       episode,
       dest: { referentId: null, nom: 'élève', telephone: p.telephone },
       variables: { '1': prenomEleve(p, ''), '2': nomParcours ?? '' },
-      ignore: !normaliserTelephone(p.telephone ?? '').ok
+      ignore: !telEleve.ok
         ? 'ignore_sans_telephone'
-        : !nomParcours
-          ? 'ignore_sans_parcours'
-          : undefined,
+        : numeroParent
+          ? 'ignore_numero_parent'
+          : !nomParcours
+            ? 'ignore_sans_parcours'
+            : undefined,
     })
-    noter(ctx, { ...base, etape, decision: 'relance élève (J+2)', raison: `J+${jours} (${origine})`, envois: [envoi] })
+    noter(ctx, { ...base, etape, decision: 'relance élève (J+2)', raison: `J+${jours} (${contexte})`, envois: [envoi] })
   } else if (jours < 3) {
-    noter(ctx, { ...base, etape, decision: 'rien', raison: `J+${jours}, élève déjà relancé (${origine})`, envois: [] })
+    noter(ctx, { ...base, etape, decision: 'rien', raison: `J+${jours}, élève déjà relancé (${contexte})`, envois: [] })
   } else if (!alerte) {
     const actifs = suiveurs.filter((s) => s.actif)
     const envois: ResultatEnvoi[] = []
@@ -476,7 +503,7 @@ async function verifierEleve(
         }),
       )
     }
-    noter(ctx, { ...base, etape, decision: 'alerte parents (J+3)', raison: `J+${jours} (${origine})`, envois })
+    noter(ctx, { ...base, etape, decision: 'alerte parents (J+3)', raison: `J+${jours} (${contexte})`, envois })
   } else {
     noter(ctx, { ...base, etape, decision: 'rien', raison: `J+${jours}, parents déjà prévenus pour cet épisode`, envois: [] })
   }

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { NIVEAUX, NIVEAUX_SCOLAIRES } from '@/lib/niveaux'
+import { normaliserTelephone } from '@/lib/telephone'
 import SelectListe from '@/app/components/SelectListe'
 
 const CLASSE_SELECT =
@@ -170,13 +171,19 @@ export default function ProfilClient({
       setError('Date de naissance et ville sont obligatoires.')
       return
     }
+    // Même règle qu'à l'inscription : stocké sous la forme 33 + 9 chiffres (messages WhatsApp)
+    const tel = telephone.trim() ? normaliserTelephone(telephone) : null
+    if (tel && !tel.ok) {
+      setError(tel.erreur)
+      return
+    }
     setLoading(true)
     setError(null)
 
     const { error: err } = await supabase
       .from('user_profile')
       .update({
-        pseudo, nom, prenom, telephone: telephone || null, date_naissance: dateNaissance, ville,
+        pseudo, nom, prenom, telephone: tel?.ok ? tel.numero : null, date_naissance: dateNaissance, ville,
         niveau_scolaire: niveauScolaire || null, niveau: niveau || null,
       })
       .eq('id', userId)

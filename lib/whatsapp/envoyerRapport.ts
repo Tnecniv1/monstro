@@ -6,11 +6,11 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { normaliserTelephone } from '@/lib/telephone'
 import { normaliserTelephone as normaliserTelTwilio } from '@/lib/twilio/telephone'
 import { envoyerModeleWhatsApp, lireEnv } from '@/lib/twilio/envoi'
-import { insererMessageWhatsApp } from '@/lib/twilio/whatsappMessage'
+import { LIBELLES_AUTOMATIQUES, insererMessageWhatsApp } from '@/lib/twilio/whatsappMessage'
 
 export type EnvoiWhatsAppResult = { ok: true; sid: string } | { ok: false; erreur: string }
 // Interne : le numéro sert à l'historique mais n'est pas renvoyé au navigateur
-type TentativeEnvoi = { ok: true; sid: string; telephone: string } | { ok: false; erreur: string }
+type TentativeEnvoi = { ok: true; sid: string; telephone: string; texte: string | null } | { ok: false; erreur: string }
 
 async function tenterEnvoi(
   supabase: SupabaseClient,
@@ -64,7 +64,7 @@ async function tenterEnvoi(
     contentSid,
     variables: { '1': prenom, '2': rapport.image_path },
   })
-  return res.ok ? { ok: true, sid: res.sid, telephone: tel.numero } : res
+  return res.ok ? { ok: true, sid: res.sid, telephone: tel.numero, texte: res.texte } : res
 }
 
 /**
@@ -106,7 +106,8 @@ export async function envoyerRapportWhatsApp(
         telephone: normaliserTelTwilio(res.telephone),
         referent_id: referentId,
         sens: 'sortant',
-        contenu: 'Rapport hebdomadaire envoyé',
+        // Texte du modèle tel que reçu ; libellé seulement si le modèle n'a pas pu être lu
+        contenu: res.texte ?? LIBELLES_AUTOMATIQUES.rapport,
         media_path: null,
         media_type: null,
         rapport_id: rapportId,

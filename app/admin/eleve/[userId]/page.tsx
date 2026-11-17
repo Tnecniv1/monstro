@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { requireAdmin } from '@/lib/admin/requireAdmin'
 import { createClient } from '@/lib/supabase/server'
+import { formaterTelephone } from '@/lib/telephone'
 import RapportCard from '@/app/profil/RapportCard'
 import { getUserStats } from '@/lib/stats/getUserStats'
 import JetonsAdmin from './JetonsAdmin'
@@ -66,7 +67,7 @@ export default async function EleveProfilPage({ params }: Props) {
               <p className="text-sm text-gray-500">{`${profile.prenom ?? ''} ${profile.nom ?? ''}`.trim()}</p>
             )}
             {profile.telephone && (
-              <p className="text-sm text-gray-400">{profile.telephone}</p>
+              <p className="text-sm text-gray-400">{formaterTelephone(profile.telephone)}</p>
             )}
           </div>
         </div>

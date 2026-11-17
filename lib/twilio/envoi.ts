@@ -3,7 +3,8 @@
 // Serveur uniquement : les identifiants Twilio ne quittent jamais le serveur.
 import twilio from 'twilio'
 
-export type EnvoiModeleResult = { ok: true; sid: string } | { ok: false; erreur: string }
+// texte : message tel que reçu (modèle avec les variables remplacées), null s'il n'a pas pu être lu
+export type EnvoiModeleResult = { ok: true; sid: string; texte: string | null } | { ok: false; erreur: string }
 
 // Messages lisibles pour les erreurs Twilio courantes (https://www.twilio.com/docs/api/errors).
 // Les autres codes sont affichés avec le message d'origine de Twilio.
@@ -24,9 +25,39 @@ export function lireEnv(nom: string): string {
   return valeur
 }
 
+// Corps des modèles, lus une fois par process (ils ne changent pas une fois validés par WhatsApp)
+const corpsModeles = new Map<string, string | null>()
+
+/** Corps brut du modèle (« Bonjour {{1}}… »), ou null s'il est illisible. Ne lève jamais. */
+async function corpsModele(contentSid: string): Promise<string | null> {
+  if (corpsModeles.has(contentSid)) return corpsModeles.get(contentSid) ?? null
+  try {
+    const contenu = await twilio(lireEnv('TWILIO_ACCOUNT_SID'), lireEnv('TWILIO_AUTH_TOKEN'))
+      .content.v1.contents(contentSid)
+      .fetch()
+    const types = contenu.types as Record<string, { body?: unknown }>
+    // twilio/text d'abord, sinon le premier type qui a un corps (twilio/media, call-to-action…)
+    const corps = [types['twilio/text'], ...Object.values(types)].find((t) => typeof t?.body === 'string')?.body
+    const valeur = typeof corps === 'string' ? corps : null
+    corpsModeles.set(contentSid, valeur)
+    return valeur
+  } catch (e) {
+    // Non mis en cache : nouvelle tentative au prochain envoi
+    console.error('[whatsapp] modèle illisible', contentSid, (e as Error).message)
+    return null
+  }
+}
+
+/** Texte du modèle tel que reçu par le destinataire, variables {{1}}, {{2}}… remplacées. */
+export async function texteModele(contentSid: string, variables: Record<string, string>): Promise<string | null> {
+  const corps = await corpsModele(contentSid)
+  return corps === null ? null : corps.replace(/\{\{\s*(\w+)\s*\}\}/g, (brut, cle: string) => variables[cle] ?? brut)
+}
+
 /**
  * Envoie le modèle `contentSid` au numéro `numero` (33612345678, sans « + ») avec les variables
  * {{1}}, {{2}}… Ne lève jamais : toute erreur (configuration, Twilio) est renvoyée lisible.
+ * En cas de succès, renvoie aussi le texte reçu, pour l'historique de la messagerie.
  */
 export async function envoyerModeleWhatsApp(m: {
   numero: string
@@ -53,7 +84,7 @@ export async function envoyerModeleWhatsApp(m: {
       contentSid: m.contentSid,
       contentVariables: JSON.stringify(m.variables),
     })
-    return { ok: true, sid: message.sid }
+    return { ok: true, sid: message.sid, texte: await texteModele(m.contentSid, m.variables) }
   } catch (e) {
     const err = e as { code?: number; status?: number; message?: string }
     console.error('[whatsapp] échec Twilio', { code: err.code, status: err.status, message: err.message })

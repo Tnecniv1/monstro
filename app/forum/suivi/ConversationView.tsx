@@ -40,11 +40,15 @@ function telephoneLisible(t: string): string {
 }
 
 function nomAffiche(c: ConversationWhatsApp): string {
+  if (c.eleve) {
+    return [c.eleve.prenom, c.eleve.nom].filter(Boolean).join(' ') || c.eleve.pseudo || telephoneLisible(c.telephone)
+  }
   return [c.suiveur?.prenom, c.suiveur?.nom].filter(Boolean).join(' ') || telephoneLisible(c.telephone)
 }
 
-// « Mère de Lucas », « Ami d'Alice », « Numéro inconnu »
+// « Élève », « Mère de Lucas », « Ami d'Alice », « Numéro inconnu »
 function sousTitre(c: ConversationWhatsApp): string {
+  if (c.eleve) return 'Élève'
   if (!c.suiveur) return 'Numéro inconnu'
   const eleves = c.suiveur.eleves.join(', ')
   if (c.suiveur.relation === 'moi') return eleves ? `${eleves} (élève)` : 'Élève'
@@ -91,10 +95,13 @@ function separateurJour(jour: string): string {
   return formatJourDate(`${jour}T12:00:00Z`)
 }
 
-function fenetreReponse(messages: MessageWhatsApp[]): { ouverte: boolean; texte: string } {
-  const dernier = messages.findLast((m) => m.sens === 'entrant')
-  const reste = dernier ? Date.parse(dernier.created_at) + FENETRE_MS - Date.now() : 0
-  if (reste <= 0) return { ouverte: false, texte: 'Fenêtre fermée : le parent doit écrire en premier.' }
+// La fenêtre de 24 h est propre au numéro : dernier message reçu de ce numéro, tous fils confondus
+// (sur un numéro partagé, un message de la mère ouvre aussi la fenêtre du fil de l'élève)
+function fenetreReponse(c: ConversationWhatsApp): { ouverte: boolean; texte: string } {
+  const dernier = c.dernierEntrantNumero
+  const reste = dernier ? Date.parse(dernier) + FENETRE_MS - Date.now() : 0
+  const auteur = c.eleve ? "l'élève" : 'le parent'
+  if (reste <= 0) return { ouverte: false, texte: `Fenêtre fermée : ${auteur} doit écrire en premier.` }
   const heures = Math.floor(reste / 3_600_000)
   return { ouverte: true, texte: `Réponse possible encore ${heures < 1 ? "moins d'1" : heures} h` }
 }
@@ -108,7 +115,7 @@ export default function ConversationView({ onNonLusChange }: { onNonLusChange: D
   const [imageAgrandie, setImageAgrandie] = useState<string | null>(null)
   const [synchronisation, setSynchronisation] = useState(false)
   const [retourSync, setRetourSync] = useState<{ texte: string; erreur: boolean } | null>(null)
-  // Brouillon de réponse propre à chaque numéro : changer de conversation ne le mélange pas
+  // Brouillon de réponse propre à chaque fil : changer de conversation ne le mélange pas
   const [brouillons, setBrouillons] = useState<Record<string, string>>({})
 
   // Conversations fraîches : la pastille du toggle repart du total recalculé
@@ -148,7 +155,13 @@ export default function ConversationView({ onNonLusChange }: { onNonLusChange: D
         return
       }
       const n = resume.entrantsImportes + resume.sortantsImportes
-      setRetourSync({ texte: n === 0 ? 'Déjà à jour' : `${n} message${n > 1 ? 's' : ''} importé${n > 1 ? 's' : ''}`, erreur: false })
+      const morceaux = [
+        n > 0 ? `${n} message${n > 1 ? 's' : ''} importé${n > 1 ? 's' : ''}` : null,
+        resume.libellesRemplaces > 0
+          ? `${resume.libellesRemplaces} texte${resume.libellesRemplaces > 1 ? 's' : ''} complété${resume.libellesRemplaces > 1 ? 's' : ''}`
+          : null,
+      ].filter(Boolean)
+      setRetourSync({ texte: morceaux.length === 0 ? 'Déjà à jour' : morceaux.join(', '), erreur: false })
       appliquer(await chargerConversationsAction())
     } catch (e) {
       setRetourSync({ texte: e instanceof Error ? e.message : String(e), erreur: true })
@@ -169,10 +182,10 @@ export default function ConversationView({ onNonLusChange }: { onNonLusChange: D
   // Ouvrir une conversation marque lus ses messages entrants, puis met à jour
   // la ligne et la pastille du toggle sans recharger.
   async function ouvrir(c: ConversationWhatsApp) {
-    setSelection(c.telephone)
+    setSelection(c.cle)
     const compte = nonLus(c)
     if (compte === 0) return
-    const r = await marquerConversationLueAction(c.telephone)
+    const r = await marquerConversationLueAction(c.cle)
     if (r.erreur || !r.lu_le) {
       setErreur(r.erreur)
       return
@@ -182,7 +195,7 @@ export default function ConversationView({ onNonLusChange }: { onNonLusChange: D
       (prev) =>
         prev &&
         prev.map((x) =>
-          x.telephone !== c.telephone
+          x.cle !== c.cle
             ? x
             : { ...x, messages: x.messages.map((m) => (m.sens === 'entrant' && !m.lu_le ? { ...m, lu_le } : m)) },
         ),
@@ -191,13 +204,13 @@ export default function ConversationView({ onNonLusChange }: { onNonLusChange: D
   }
 
   // Réponse envoyée : bulle ajoutée au fil, conversation remontée en tête, brouillon vidé
-  function ajouterReponse(telephone: string, message: MessageWhatsApp) {
+  function ajouterReponse(cle: string, message: MessageWhatsApp) {
     setConversations((prev) => {
-      const cible = prev?.find((c) => c.telephone === telephone)
+      const cible = prev?.find((c) => c.cle === cle)
       if (!prev || !cible) return prev
-      return [{ ...cible, messages: [...cible.messages, message] }, ...prev.filter((c) => c.telephone !== telephone)]
+      return [{ ...cible, messages: [...cible.messages, message] }, ...prev.filter((c) => c.cle !== cle)]
     })
-    setBrouillons((b) => ({ ...b, [telephone]: '' }))
+    setBrouillons((b) => ({ ...b, [cle]: '' }))
   }
 
   if (conversations == null) {
@@ -215,7 +228,7 @@ export default function ConversationView({ onNonLusChange }: { onNonLusChange: D
     )
   }
 
-  const courante = conversations.find((c) => c.telephone === selection) ?? null
+  const courante = conversations.find((c) => c.cle === selection) ?? null
 
   return (
     <section className="overflow-hidden rounded-2xl border border-border bg-surface">
@@ -243,9 +256,9 @@ export default function ConversationView({ onNonLusChange }: { onNonLusChange: D
           <ul className={`min-h-0 divide-y divide-border overflow-y-auto md:block md:border-r md:border-border ${courante ? 'hidden' : ''}`}>
             {conversations.map((c) => (
               <LigneConversation
-                key={c.telephone}
+                key={c.cle}
                 conversation={c}
-                active={c.telephone === selection}
+                active={c.cle === selection}
                 onOuvrir={() => ouvrir(c)}
               />
             ))}
@@ -253,13 +266,13 @@ export default function ConversationView({ onNonLusChange }: { onNonLusChange: D
 
           {courante ? (
             <Fil
-              key={courante.telephone}
+              key={courante.cle}
               conversation={courante}
               onRetour={() => setSelection(null)}
               onAgrandir={setImageAgrandie}
-              brouillon={brouillons[courante.telephone] ?? ''}
-              onBrouillon={(texte) => setBrouillons((b) => ({ ...b, [courante.telephone]: texte }))}
-              onEnvoye={(m) => ajouterReponse(courante.telephone, m)}
+              brouillon={brouillons[courante.cle] ?? ''}
+              onBrouillon={(texte) => setBrouillons((b) => ({ ...b, [courante.cle]: texte }))}
+              onEnvoye={(m) => ajouterReponse(courante.cle, m)}
             />
           ) : (
             <div className="hidden items-center justify-center bg-bg text-sm text-text-muted md:flex">
@@ -360,7 +373,7 @@ function Fil({
         <div className="min-w-0">
           <h2 className="truncate font-semibold text-text-primary">{nomAffiche(c)}</h2>
           <p className="truncate text-xs text-text-muted">
-            {c.suiveur ? `${sousTitre(c)} · ${telephoneLisible(c.telephone)}` : 'Numéro inconnu'}
+            {c.suiveur || c.eleve ? `${sousTitre(c)} · ${telephoneLisible(c.telephone)}` : 'Numéro inconnu'}
           </p>
         </div>
       </header>
@@ -385,8 +398,7 @@ function Fil({
       </div>
 
       <ZoneReponse
-        telephone={c.telephone}
-        messages={c.messages}
+        conversation={c}
         brouillon={brouillon}
         onBrouillon={onBrouillon}
         onEnvoye={onEnvoye}
@@ -455,18 +467,16 @@ function IconeRafraichir({ className }: { className: string }) {
   )
 }
 
-// Réponse libre au parent : possible seulement dans les 24 h qui suivent son dernier message
-// (revérifié côté serveur). Entrée = retour à la ligne, Ctrl/Cmd+Entrée = envoyer.
-// Une instance par conversation (Fil a pour key le numéro) : telephone ne change jamais ici.
+// Réponse libre au parent ou à l'élève : possible seulement dans les 24 h qui suivent le dernier
+// message reçu de ce numéro (revérifié côté serveur). Entrée = retour à la ligne, Ctrl/Cmd+Entrée
+// = envoyer. Une instance par conversation (Fil a pour key la clé du fil).
 function ZoneReponse({
-  telephone,
-  messages,
+  conversation,
   brouillon,
   onBrouillon,
   onEnvoye,
 }: {
-  telephone: string
-  messages: MessageWhatsApp[]
+  conversation: ConversationWhatsApp
   brouillon: string
   onBrouillon: (texte: string) => void
   onEnvoye: (message: MessageWhatsApp) => void
@@ -474,7 +484,7 @@ function ZoneReponse({
   const [enCours, setEnCours] = useState(false)
   const [erreur, setErreur] = useState<string | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
-  const fenetre = fenetreReponse(messages)
+  const fenetre = fenetreReponse(conversation)
   const peutEnvoyer = fenetre.ouverte && !enCours && brouillon.trim() !== ''
 
   // Auto-agrandissement jusqu'à ~5 lignes, puis défilement dans le champ
@@ -490,7 +500,7 @@ function ZoneReponse({
     setEnCours(true)
     setErreur(null)
     try {
-      const r = await envoyerReponseAction(telephone, brouillon)
+      const r = await envoyerReponseAction(conversation.cle, brouillon)
       // message non null : parti chez Twilio, même si erreur signale un échec d'enregistrement
       if (r.message) onEnvoye(r.message)
       setErreur(r.erreur)

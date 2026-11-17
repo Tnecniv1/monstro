@@ -7,7 +7,7 @@ import { importerHistoriqueWhatsApp } from '../lib/twilio/importHistorique'
 async function main() {
   const r = await importerHistoriqueWhatsApp(createAdminClient())
   console.log(
-    `Reçus : ${r.recus} (${r.entrantsImportes} importés). Envoyés : ${r.envoyes} (${r.sortantsImportes} importés, ${r.echecsIgnores} en échec ignorés).`,
+    `Reçus : ${r.recus} (${r.entrantsImportes} importés). Envoyés : ${r.envoyes} (${r.sortantsImportes} importés, ${r.echecsIgnores} en échec ignorés, ${r.libellesRemplaces} libellés remplacés par le texte reçu).`,
   )
 }
 

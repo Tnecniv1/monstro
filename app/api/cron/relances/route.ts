@@ -5,6 +5,9 @@
 //
 // RELANCES_DRY_RUN : simulation (décisions enregistrées en « dry_run », rien n'est envoyé) sauf si
 // la variable vaut exactement « false ».
+// RELANCES_ABSENCES_DEPUIS (YYYY-MM-DD) : mise en service. Les jours d'absence sont comptés à partir
+// de max(derniere_session, cette date) : aucun épisode n'est ignoré. Obligatoire en mode réel ;
+// absente en simulation, pas de règle de démarrage.
 //
 // Paramètres de test (optionnels) :
 //   ?force=1             lance la vérification des absences quelle que soit l'heure
@@ -56,10 +59,18 @@ async function traiter(req: NextRequest) {
   const dryRun = process.env.RELANCES_DRY_RUN !== 'false' || params.get('dry') === '1'
   const verificationQuotidienne = heureParis === HEURE_PARIS || params.get('force') === '1'
 
-  // Envoi réel : configuration Twilio complète exigée AVANT toute décision, pour ne jamais
+  // Mise en service des relances d'absence : les épisodes commencés avant sont ignorés
+  const brut = process.env.RELANCES_ABSENCES_DEPUIS?.trim()
+  const absencesDepuis = brut && dateValide(brut) ? brut : null
+  if (!absencesDepuis) {
+    console.warn('[cron relances] RELANCES_ABSENCES_DEPUIS absente ou invalide (YYYY-MM-DD attendu)')
+  }
+
+  // Envoi réel : configuration complète exigée AVANT toute décision, pour ne jamais
   // enregistrer une relance comme traitée alors qu'elle n'aurait pas pu partir
   if (!dryRun) {
     const manquantes = configurationManquante()
+    if (!absencesDepuis) manquantes.push('RELANCES_ABSENCES_DEPUIS (date YYYY-MM-DD)')
     if (manquantes.length > 0) {
       console.error('[cron relances] configuration manquante', manquantes)
       return NextResponse.json({ erreur: `Configuration manquante : ${manquantes.join(', ')}` }, { status: 500 })
@@ -72,6 +83,7 @@ async function traiter(req: NextRequest) {
       dryRun,
       verificationQuotidienne,
       eleveId,
+      absencesDepuis,
     })
     if (issue.occupe) return NextResponse.json({ ignore: 'traitement déjà en cours' })
     console.log(
