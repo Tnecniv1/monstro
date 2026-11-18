@@ -220,7 +220,11 @@ type Profil = {
   telephone: string | null
   created_at: string | null
   plan: string
+  /** Exclusion manuelle (fiche admin) : aucune relance, ni pour l'élève ni pour ses suiveurs. */
+  relances_exclues: boolean
 }
+
+const RAISON_EXCLU = 'exclu manuellement des relances'
 
 export async function executerRelances(supabase: SupabaseClient, opts: OptionsRelances): Promise<IssueRelances> {
   if (enCours) return { occupe: true }
@@ -236,7 +240,7 @@ async function traiter(supabase: SupabaseClient, opts: OptionsRelances): Promise
   const ctx: Contexte = { supabase, dryRun: opts.dryRun, decisions: [], dernierEnvoiReel: false }
 
   // Élèves (rôle étudiant, faux comptes exclus)
-  let requete = supabase.from('user_profile').select('id, pseudo, prenom, telephone, created_at, plan').eq('role', 'etudiant')
+  let requete = supabase.from('user_profile').select('id, pseudo, prenom, telephone, created_at, plan, relances_exclues').eq('role', 'etudiant')
   if (opts.eleveId) requete = requete.eq('id', opts.eleveId)
   const [{ data: profilsBruts, error: errProfils }, { data: faux, error: errFaux }] = await Promise.all([
     requete,
@@ -308,6 +312,11 @@ async function traiterBienvenues(ctx: Contexte, profils: Profil[]) {
     if (deja.length > 0) continue // déjà accueilli : silencieux, ce cas revient à chaque appel
 
     const base = { eleveId: p.id, eleve: nomEleve(p), etape: 'bienvenue' as const }
+    // Rien n'est enregistré : la bienvenue partira si l'exclusion est levée
+    if (p.relances_exclues) {
+      noter(ctx, { ...base, decision: 'rien', raison: RAISON_EXCLU, envois: [] })
+      continue
+    }
     if (!normaliserTelephone(p.telephone ?? '').ok) {
       noter(ctx, { ...base, decision: 'en attente', raison: 'nouvel abonné sans numéro valide', envois: [] })
       continue
@@ -330,7 +339,16 @@ type Suiveur = { id: string; nom: string; telephone: string | null; mode: string
 async function verifierAbsences(ctx: Contexte, profils: Profil[], aujourdhui: string, absencesDepuis: string | null) {
   const { supabase } = ctx
   const motifBlocage = await chargerEligibiliteAgora(supabase)
-  const actifs = profils.filter((p) => motifBlocage(p.id) === null)
+  // Exclus manuellement : ni relance J+2, ni alerte J+3, ni reprise (rien n'est enregistré)
+  const actifs: Profil[] = []
+  for (const p of profils) {
+    if (motifBlocage(p.id) !== null) continue
+    if (p.relances_exclues) {
+      noter(ctx, { eleveId: p.id, eleve: nomEleve(p), etape: 'quotidien', decision: 'rien', raison: RAISON_EXCLU, envois: [] })
+      continue
+    }
+    actifs.push(p)
+  }
   if (actifs.length === 0) return
   const ids = actifs.map((p) => p.id)
 

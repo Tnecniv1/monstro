@@ -6,6 +6,7 @@ import { formaterTelephone } from '@/lib/telephone'
 import RapportCard from '@/app/profil/RapportCard'
 import { getUserStats } from '@/lib/stats/getUserStats'
 import JetonsAdmin from './JetonsAdmin'
+import RelancesAdmin from './RelancesAdmin'
 
 interface Props {
   params: { userId: string }
@@ -20,7 +21,7 @@ export default async function EleveProfilPage({ params }: Props) {
   const [{ data: profile }, stats, { data: soldeJetons }] = await Promise.all([
     supabase
       .from('user_profile')
-      .select('pseudo, nom, prenom, avatar_url, telephone')
+      .select('pseudo, nom, prenom, avatar_url, telephone, relances_exclues')
       .eq('id', userId)
       .single(),
     getUserStats(userId),
@@ -73,6 +74,8 @@ export default async function EleveProfilPage({ params }: Props) {
         </div>
 
         <JetonsAdmin userId={userId} soldeInitial={(soldeJetons as number | null) ?? 0} />
+
+        <RelancesAdmin userId={userId} excluInitial={profile.relances_exclues === true} />
 
         {/* Stats */}
         <RapportCard {...stats} />
