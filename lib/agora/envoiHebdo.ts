@@ -9,6 +9,7 @@ import { chargerEligibiliteAgora, type MotifBlocage } from '@/lib/agora/eligibil
 import { genererImageRapport } from '@/lib/rapport/imageServeur'
 import { getUserStatsForWeek } from '@/lib/stats/getUserStats'
 import { envoyerRapportWhatsApp } from '@/lib/whatsapp/envoyerRapport'
+import { estEleveLuiMeme } from '@/lib/relances/eleveLuiMeme'
 
 export type ResultatEnvoi = {
   eleve: string
@@ -95,11 +96,17 @@ async function traiter(
   const motifBlocage = await chargerEligibiliteAgora(supabase)
 
   // Suiveurs actifs, regroupés par élève et triés par eleve_id (faux comptes exclus, comme dans l'Agora)
-  const [{ data: liens, error: errLiens }, { data: faux }] = await Promise.all([
-    supabase.from('referent_eleve').select('eleve_id, referent(id, prenom, nom, mode)').eq('actif', true).order('eleve_id'),
+  const [{ data: liens, error: errLiens }, { data: faux }, { data: coupes, error: errCoupes }] = await Promise.all([
+    supabase.from('referent_eleve').select('eleve_id, referent(id, prenom, nom, mode, telephone)').eq('actif', true).order('eleve_id'),
     supabase.rpc('get_fake_user_ids'),
+    // Élèves qui ont coupé la copie de leur propre rapport (réglage du profil)
+    supabase.from('user_profile').select('id, prenom, pseudo, telephone').eq('rapport_eleve_actif', false),
   ])
   if (errLiens) throw new Error(`suiveurs illisibles : ${errLiens.message}`)
+  if (errCoupes) throw new Error(`réglages des rapports illisibles : ${errCoupes.message}`)
+  const sansCopie = new Map(
+    ((coupes ?? []) as { id: string; prenom: string | null; pseudo: string | null; telephone: string | null }[]).map((e) => [e.id, e]),
+  )
   const fauxIds = new Set(((faux ?? []) as { user_id: string }[]).map((f) => f.user_id))
   const parEleve = new Map<string, Suiveur[]>()
   const elevesBloques: Record<string, MotifBlocage> = {}
@@ -110,10 +117,13 @@ async function traiter(
       continue
     }
     const r = (Array.isArray(lien.referent) ? lien.referent[0] : lien.referent) as
-      | { id: string; prenom: string | null; nom: string | null; mode: string | null }
+      | { id: string; prenom: string | null; nom: string | null; mode: string | null; telephone: string | null }
       | undefined
     if (!r || fauxIds.has(lien.eleve_id)) continue
     const nom = [r.prenom, r.nom].filter(Boolean).join(' ') || r.id
+    // L'élève est son propre suiveur mais a coupé la copie de son rapport : ses parents la gardent
+    const eleve = sansCopie.get(lien.eleve_id)
+    if (eleve && estEleveLuiMeme(eleve, { telephone: r.telephone, nom })) continue
     parEleve.set(lien.eleve_id, [...(parEleve.get(lien.eleve_id) ?? []), { id: r.id, nom, mode: r.mode }])
   }
   const eleves = Array.from(parEleve).sort(([a], [b]) => a.localeCompare(b))

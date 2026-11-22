@@ -24,7 +24,11 @@ interface Props {
   niveauScolaire: string
   niveau: string
   confidentiel: boolean
+  rappelsEleveActifs: boolean
+  rapportEleveActif: boolean
 }
+
+type ReglageWhatsApp = 'rappels_eleve_actifs' | 'rapport_eleve_actif'
 
 interface CommuneSuggestion {
   nom: string
@@ -61,6 +65,7 @@ export default function ProfilClient({
   dateNaissance: initDateNaissance, ville: initVille,
   niveauScolaire: initNiveauScolaire, niveau: initNiveau,
   confidentiel: initConfidentiel,
+  rappelsEleveActifs: initRappels, rapportEleveActif: initRapport,
 }: Props) {
   const router = useRouter()
   const supabase = createClient()
@@ -77,6 +82,12 @@ export default function ProfilClient({
   const [confidentiel, setConfidentiel] = useState(initConfidentiel)
   const [confidentielLoading, setConfidentielLoading] = useState(false)
   const [confidentielError, setConfidentielError] = useState<string | null>(null)
+  const [reglages, setReglages] = useState<Record<ReglageWhatsApp, boolean>>({
+    rappels_eleve_actifs: initRappels,
+    rapport_eleve_actif: initRapport,
+  })
+  const [reglageLoading, setReglageLoading] = useState<ReglageWhatsApp | null>(null)
+  const [reglageError, setReglageError] = useState<string | null>(null)
   const [suggestionsVille, setSuggestionsVille] = useState<CommuneSuggestion[]>([])
   const [showSuggestionsVille, setShowSuggestionsVille] = useState(false)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -220,6 +231,29 @@ export default function ProfilClient({
       router.refresh()
     }
     setConfidentielLoading(false)
+  }
+
+  // Même principe que la confidentialité : enregistré dès le clic, retour arrière en cas d'échec.
+  async function handleToggleReglage(cle: ReglageWhatsApp) {
+    const valeur = !reglages[cle]
+    setReglages((r) => ({ ...r, [cle]: valeur }))
+    setReglageLoading(cle)
+    setReglageError(null)
+
+    const { data, error: err } = await supabase
+      .from('user_profile')
+      .update({ [cle]: valeur })
+      .eq('id', userId)
+      .select('id')
+
+    if (err || !data || data.length === 0) {
+      setReglages((r) => ({ ...r, [cle]: !valeur }))
+      setReglageError(err?.message ?? "Le réglage n'a pas pu être enregistré.")
+    } else {
+      showToast(valeur ? 'Activé' : 'Désactivé')
+      router.refresh()
+    }
+    setReglageLoading(null)
   }
 
   async function handleChangeEmail(ev: React.FormEvent) {
@@ -410,6 +444,57 @@ export default function ProfilClient({
           </button>
         </div>
         {confidentielError && <p className="text-xs text-red-600">{confidentielError}</p>}
+      </div>
+
+      {/* Messages WhatsApp reçus par l'élève */}
+      <div className="border-t border-border pt-6 space-y-4">
+        <div className="flex items-start justify-between gap-4">
+          <div className="space-y-1">
+            <p id="rapport_eleve_actif-label" className="text-sm font-medium text-text-primary">Recevoir mon rapport du dimanche</p>
+            <p className="text-xs text-text-muted">Chaque dimanche, ton bilan de la semaine sur WhatsApp. Tes proches continuent de recevoir le leur.</p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={reglages.rapport_eleve_actif}
+            aria-labelledby="rapport_eleve_actif-label"
+            onClick={() => handleToggleReglage('rapport_eleve_actif')}
+            disabled={reglageLoading !== null}
+            className={`relative mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${
+              reglages.rapport_eleve_actif ? 'bg-accent' : 'bg-surface-2'
+            }`}
+          >
+            <span
+              className={`inline-block h-3.5 w-3.5 transform rounded-full bg-text-primary shadow transition-transform ${
+                reglages.rapport_eleve_actif ? 'translate-x-4' : 'translate-x-1'
+              }`}
+            />
+          </button>
+        </div>
+        <div className="flex items-start justify-between gap-4">
+          <div className="space-y-1">
+            <p id="rappels_eleve_actifs-label" className="text-sm font-medium text-text-primary">Recevoir mes rappels</p>
+            <p className="text-xs text-text-muted">Un message sur WhatsApp quand tu n&apos;as pas fait de session depuis 2 jours.</p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={reglages.rappels_eleve_actifs}
+            aria-labelledby="rappels_eleve_actifs-label"
+            onClick={() => handleToggleReglage('rappels_eleve_actifs')}
+            disabled={reglageLoading !== null}
+            className={`relative mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${
+              reglages.rappels_eleve_actifs ? 'bg-accent' : 'bg-surface-2'
+            }`}
+          >
+            <span
+              className={`inline-block h-3.5 w-3.5 transform rounded-full bg-text-primary shadow transition-transform ${
+                reglages.rappels_eleve_actifs ? 'translate-x-4' : 'translate-x-1'
+              }`}
+            />
+          </button>
+        </div>
+        {reglageError && <p className="text-xs text-red-600">{reglageError}</p>}
       </div>
 
       {/* Changement d'email */}

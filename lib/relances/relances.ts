@@ -11,9 +11,17 @@
 // Règle de démarrage (RELANCES_ABSENCES_DEPUIS) : les jours d'absence sont comptés à partir de
 // max(derniere_session, mise en service). Une absence commencée avant la mise en service est donc
 // relancée normalement, comme si elle avait commencé ce jour-là.
+//
+// Garde-fous contre la sur-sollicitation :
+// - délai de grâce : rien dans les 3 jours qui suivent le début de l'abonnement ;
+// - au plus une alerte parents par période glissante de 7 jours pour un même élève ;
+// - pas d'alerte parents le samedi ni le dimanche (rapport du dimanche) : elle part le lundi ;
+// - jamais d'alerte ni de reprise vers l'élève lui-même s'il est son propre suiveur ;
+// - l'élève peut couper ses propres rappels (profil) : ses parents restent prévenus.
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { chargerEligibiliteAgora } from '@/lib/agora/eligibilite'
-import { maintenantParis } from '@/lib/agora/planning'
+import { decalerJours, maintenantParis } from '@/lib/agora/planning'
+import { estEleveLuiMeme } from '@/lib/relances/eleveLuiMeme'
 import { SITE_URL } from '@/lib/site'
 import { normaliserTelephone } from '@/lib/telephone'
 import { envoyerModeleWhatsApp } from '@/lib/twilio/envoi'
@@ -27,6 +35,7 @@ type StatutIgnore =
   | 'ignore_sans_referent'
   | 'ignore_mode_sms'
   | 'ignore_numero_parent'
+  | 'ignore_desactive_par_eleve'
 export type StatutRelance = 'envoye' | 'erreur' | 'dry_run' | StatutIgnore
 
 type LigneRelance = {
@@ -35,6 +44,7 @@ type LigneRelance = {
   episode_debut: string | null
   statut: StatutRelance
   erreur: string | null
+  created_at: string
 }
 
 export type ResultatEnvoi = { destinataire: string; statut: StatutRelance | 'deja_traite'; detail?: string }
@@ -222,7 +232,14 @@ type Profil = {
   plan: string
   /** Exclusion manuelle (fiche admin) : aucune relance, ni pour l'élève ni pour ses suiveurs. */
   relances_exclues: boolean
+  /** Réglage du profil : l'élève reçoit-il ses propres rappels (relance J+2) ? */
+  rappels_eleve_actifs: boolean
 }
+
+/** Délai de grâce après le début de l'abonnement, pendant lequel rien ne part. */
+const JOURS_DE_GRACE = 3
+/** Intervalle minimal entre deux alertes parents pour un même élève. */
+const JOURS_ENTRE_ALERTES = 7
 
 const RAISON_EXCLU = 'exclu manuellement des relances'
 
@@ -240,7 +257,7 @@ async function traiter(supabase: SupabaseClient, opts: OptionsRelances): Promise
   const ctx: Contexte = { supabase, dryRun: opts.dryRun, decisions: [], dernierEnvoiReel: false }
 
   // Élèves (rôle étudiant, faux comptes exclus)
-  let requete = supabase.from('user_profile').select('id, pseudo, prenom, telephone, created_at, plan, relances_exclues').eq('role', 'etudiant')
+  let requete = supabase.from('user_profile').select('id, pseudo, prenom, telephone, created_at, plan, relances_exclues, rappels_eleve_actifs').eq('role', 'etudiant')
   if (opts.eleveId) requete = requete.eq('id', opts.eleveId)
   const [{ data: profilsBruts, error: errProfils }, { data: faux, error: errFaux }] = await Promise.all([
     requete,
@@ -270,7 +287,7 @@ async function traiter(supabase: SupabaseClient, opts: OptionsRelances): Promise
 async function lignesRelance(ctx: Contexte, eleveId: string, types: TypeRelance[]): Promise<LigneRelance[]> {
   let q = ctx.supabase
     .from('relance')
-    .select('type, referent_id, episode_debut, statut, erreur')
+    .select('type, referent_id, episode_debut, statut, erreur, created_at')
     .eq('eleve_id', eleveId)
     .in('type', types)
   if (!ctx.dryRun) q = q.neq('statut', 'dry_run')
@@ -352,12 +369,26 @@ async function verifierAbsences(ctx: Contexte, profils: Profil[], aujourdhui: st
   if (actifs.length === 0) return
   const ids = actifs.map((p) => p.id)
 
-  const [{ data: parcours, error: errParcours }, { data: liens, error: errLiens }] = await Promise.all([
+  const [
+    { data: parcours, error: errParcours },
+    { data: liens, error: errLiens },
+    { data: abonnements, error: errAbos },
+  ] = await Promise.all([
     supabase.from('parcours_eleve').select('user_id, parcours(nom)').in('user_id', ids),
     supabase.from('referent_eleve').select('eleve_id, actif, referent(id, prenom, nom, telephone, mode)').in('eleve_id', ids),
+    supabase.from('abonnement').select('user_id, created_at').in('user_id', ids),
   ])
   if (errParcours) throw new Error(`parcours illisibles : ${errParcours.message}`)
   if (errLiens) throw new Error(`suiveurs illisibles : ${errLiens.message}`)
+  if (errAbos) throw new Error(`abonnements illisibles : ${errAbos.message}`)
+
+  // Début de l'accès (Paris) : abonnement le plus récent, à défaut l'inscription
+  const debutAboDe = new Map<string, string>()
+  for (const a of (abonnements ?? []) as { user_id: string; created_at: string }[]) {
+    const jour = maintenantParis(new Date(a.created_at)).date
+    const prec = debutAboDe.get(a.user_id)
+    if (!prec || jour > prec) debutAboDe.set(a.user_id, jour)
+  }
 
   const parcoursDe = new Map<string, string>()
   for (const l of (parcours ?? []) as { user_id: string; parcours: unknown }[]) {
@@ -378,7 +409,9 @@ async function verifierAbsences(ctx: Contexte, profils: Profil[], aujourdhui: st
 
   for (const p of actifs) {
     try {
-      await verifierEleve(ctx, p, aujourdhui, absencesDepuis, parcoursDe.get(p.id) ?? null, suiveursDe.get(p.id) ?? [])
+      const inscription = p.created_at ? maintenantParis(new Date(p.created_at)).date : null
+      const debutAcces = debutAboDe.get(p.id) ?? inscription
+      await verifierEleve(ctx, p, aujourdhui, absencesDepuis, debutAcces, parcoursDe.get(p.id) ?? null, suiveursDe.get(p.id) ?? [])
     } catch (e) {
       // Un élève en erreur n'empêche pas les suivants ; le prochain passage reprendra
       noter(ctx, { eleveId: p.id, eleve: nomEleve(p), etape: 'quotidien', decision: 'erreur', raison: (e as Error).message, envois: [] })
@@ -403,9 +436,14 @@ async function verifierEleve(
   p: Profil,
   aujourdhui: string,
   absencesDepuis: string | null,
+  debutAcces: string | null,
   nomParcours: string | null,
-  suiveurs: Suiveur[],
+  tousSuiveurs: Suiveur[],
 ) {
+  // L'élève lui-même, s'il est son propre suiveur (pour son rapport du dimanche), ne reçoit jamais
+  // ce qui est destiné aux parents.
+  const lui = (s: Suiveur) => estEleveLuiMeme(p, s)
+  const suiveurs = tousSuiveurs.filter((s) => !lui(s))
   const base = { eleveId: p.id, eleve: nomEleve(p) }
   const session = await derniereSession(ctx, p.id, aujourdhui)
   const inscription = p.created_at ? maintenantParis(new Date(p.created_at)).date : null
@@ -434,6 +472,7 @@ async function verifierEleve(
     for (const refId of destinataires) {
       const s = suiveurs.find((x) => x.id === refId)
       if (!s) {
+        if (tousSuiveurs.some((x) => x.id === refId)) continue // l'élève lui-même : rien
         envois.push({ destinataire: refId.slice(0, 8), statut: 'deja_traite', detail: "suiveur détaché de l'élève : ignoré" })
         continue
       }
@@ -465,8 +504,16 @@ async function verifierEleve(
   // max(derniere_session, mise en service), pour tous les élèves. Aucun épisode n'est ignoré ;
   // l'épisode reste identifié par la date de sa dernière session (ou de l'inscription).
   const anterieur = absencesDepuis !== null && episode < absencesDepuis
-  const jours = joursEntre(anterieur ? absencesDepuis! : episode, aujourdhui)
-  const contexte = anterieur ? `${origine}, décompte depuis la mise en service le ${absencesDepuis}` : origine
+  // Délai de grâce : le décompte ne part qu'à J+1 du début de l'abonnement, donc aucune relance
+  // avant le 3e jour plein après l'abonnement.
+  const finGrace = debutAcces ? decalerJours(debutAcces, JOURS_DE_GRACE - 2) : null
+  let depart = anterieur ? absencesDepuis! : episode
+  let contexte = anterieur ? `${origine}, décompte depuis la mise en service le ${absencesDepuis}` : origine
+  if (finGrace && finGrace > depart) {
+    depart = finGrace
+    contexte = `${origine}, délai de grâce après l'abonnement du ${debutAcces}`
+  }
+  const jours = joursEntre(depart, aujourdhui)
 
   if (jours < 0) {
     noter(ctx, { ...base, etape, decision: 'rien', raison: `date simulée antérieure à la mise en service (${contexte})`, envois: [] })
@@ -478,13 +525,16 @@ async function verifierEleve(
     const telEleve = normaliserTelephone(p.telephone ?? '')
     const numeroParent =
       telEleve.ok && suiveurs.some((s) => normaliserTelTwilio(s.telephone ?? '') === telEleve.numero)
+    const rappelsCoupes = p.rappels_eleve_actifs === false
     const envoi = await traiterEnvoi(ctx, {
       eleveId: p.id,
       type: 'relance_eleve',
       episode,
       dest: { referentId: null, nom: 'élève', telephone: p.telephone },
       variables: { '1': prenomEleve(p, ''), '2': nomParcours ?? '' },
-      ignore: !telEleve.ok
+      ignore: rappelsCoupes
+        ? 'ignore_desactive_par_eleve'
+        : !telEleve.ok
         ? 'ignore_sans_telephone'
         : numeroParent
           ? 'ignore_numero_parent'
@@ -495,6 +545,17 @@ async function verifierEleve(
     noter(ctx, { ...base, etape, decision: 'relance élève (J+2)', raison: `J+${jours} (${contexte})`, envois: [envoi] })
   } else if (jours < 3) {
     noter(ctx, { ...base, etape, decision: 'rien', raison: `J+${jours}, élève déjà relancé (${contexte})`, envois: [] })
+  } else if (!alerte && estWeekEnd(aujourdhui)) {
+    noter(ctx, { ...base, etape, decision: 'rien', raison: `J+${jours}, alerte parents reportée au lundi (week-end)`, envois: [] })
+  } else if (!alerte && alerteRecente(lignes, aujourdhui) !== null) {
+    const il = alerteRecente(lignes, aujourdhui)
+    noter(ctx, {
+      ...base,
+      etape,
+      decision: 'rien',
+      raison: `J+${jours}, parents déjà alertés il y a ${il} jour(s) : une alerte au plus tous les ${JOURS_ENTRE_ALERTES} jours`,
+      envois: [],
+    })
   } else if (!alerte) {
     const actifs = suiveurs.filter((s) => s.actif)
     const envois: ResultatEnvoi[] = []
@@ -525,4 +586,23 @@ async function verifierEleve(
   } else {
     noter(ctx, { ...base, etape, decision: 'rien', raison: `J+${jours}, parents déjà prévenus pour cet épisode`, envois: [] })
   }
+}
+
+/** Samedi ou dimanche (date 'YYYY-MM-DD') : pas d'alerte parents, le rapport du dimanche suffit. */
+function estWeekEnd(iso: string): boolean {
+  const [y, m, d] = iso.split('-').map(Number)
+  const jour = new Date(Date.UTC(y, m - 1, d)).getUTCDay()
+  return jour === 0 || jour === 6
+}
+
+/** Jours écoulés depuis la dernière alerte parents reçue, si elle date de moins de 7 jours. */
+function alerteRecente(lignes: LigneRelance[], aujourdhui: string): number | null {
+  let plusRecente: number | null = null
+  for (const l of lignes) {
+    if (l.type !== 'alerte_parents' || !l.referent_id) continue
+    if (!(l.statut === 'envoye' || (l.statut === 'dry_run' && !l.erreur))) continue
+    const il = joursEntre(maintenantParis(new Date(l.created_at)).date, aujourdhui)
+    if (il >= 0 && il < JOURS_ENTRE_ALERTES && (plusRecente === null || il < plusRecente)) plusRecente = il
+  }
+  return plusRecente
 }

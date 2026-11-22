@@ -18,7 +18,7 @@ export default async function ProfilPage() {
 
   const { data: profile } = await supabase
     .from('user_profile')
-    .select('pseudo, nom, prenom, avatar_url, telephone, date_naissance, ville, niveau_scolaire, niveau, confidentiel, plan, role')
+    .select('pseudo, nom, prenom, avatar_url, telephone, date_naissance, ville, niveau_scolaire, niveau, confidentiel, plan, role, rappels_eleve_actifs, rapport_eleve_actif')
     .eq('id', user.id)
     .single()
 
@@ -64,6 +64,8 @@ export default async function ProfilPage() {
           niveauScolaire={profile?.niveau_scolaire ?? ''}
           niveau={profile?.niveau ?? ''}
           confidentiel={profile?.confidentiel === true}
+          rappelsEleveActifs={profile?.rappels_eleve_actifs !== false}
+          rapportEleveActif={profile?.rapport_eleve_actif !== false}
         />
         <Suspense fallback={null}>
           <AbonnementCard />
