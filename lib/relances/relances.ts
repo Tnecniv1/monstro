@@ -238,6 +238,8 @@ type Profil = {
 
 /** Délai de grâce après le début de l'abonnement, pendant lequel rien ne part. */
 const JOURS_DE_GRACE = 3
+/** Message « X a repris l'entraînement » aux parents : désactivé à la demande de Vincent. */
+const REPRISE_ACTIVE = false
 /** Intervalle minimal entre deux alertes parents pour un même élève. */
 const JOURS_ENTRE_ALERTES = 7
 
@@ -460,13 +462,15 @@ async function verifierEleve(
   const lignes = await lignesRelance(ctx, p.id, ['relance_eleve', 'alerte_parents', 'reprise_parents'])
   const prenom = prenomEleve(p, 'votre enfant')
 
-  // 1. Reprise : alerte reçue par les parents lors d'un épisode antérieur, sans reprise depuis
+  // 1. Reprise : désactivée (trop de messages pour les parents). Le code reste en place, on la
+  //    réactive en passant REPRISE_ACTIVE à true.
+  // Reprise : alerte reçue par les parents lors d'un épisode antérieur, sans reprise depuis
   const recue = (l: LigneRelance) => l.statut === 'envoye' || (l.statut === 'dry_run' && !l.erreur)
   const alertesRecues = lignes.filter(
     (l) => l.type === 'alerte_parents' && l.referent_id && l.episode_debut && l.episode_debut < episode && recue(l),
   )
   const episodeAlerte = alertesRecues.map((l) => l.episode_debut!).sort().pop()
-  if (episodeAlerte && !lignes.some((l) => l.type === 'reprise_parents' && l.episode_debut === episodeAlerte)) {
+  if (REPRISE_ACTIVE && episodeAlerte && !lignes.some((l) => l.type === 'reprise_parents' && l.episode_debut === episodeAlerte)) {
     const destinataires = alertesRecues.filter((l) => l.episode_debut === episodeAlerte).map((l) => l.referent_id!)
     const envois: ResultatEnvoi[] = []
     for (const refId of destinataires) {
