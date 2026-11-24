@@ -111,7 +111,7 @@ async function surNouveauMessage(record: Record<string, unknown>) {
 
   const { data: ticket, error: ticketError } = await supabase
     .from("forum_tickets")
-    .select("id, titre, user_id, topic_id")
+    .select("id, titre, user_id, topic_id, sujet, feuille_id, numero_exercice")
     .eq("id", ticketId)
     .maybeSingle();
   if (ticketError) throw ticketError;
@@ -136,7 +136,7 @@ async function surNouveauMessage(record: Record<string, unknown>) {
       .from("user_profile")
       .select("id, notifications_actives, push_token, role")
       .in("id", Array.from(ids)),
-    supabase.from("user_profile").select("pseudo, confidentiel").eq("id", expediteurId).maybeSingle(),
+    supabase.from("user_profile").select("pseudo, confidentiel, role").eq("id", expediteurId).maybeSingle(),
   ]);
   if (profilsError) throw profilsError;
   // Sans le profil de l'expéditeur, on ne sait pas s'il est confidentiel :
@@ -155,9 +155,20 @@ async function surNouveauMessage(record: Record<string, unknown>) {
   const destinataires = filtrerDestinataires(candidats, logPrefix);
   if (destinataires.length === 0) return sortie(logPrefix, "aucun destinataire avec notifications actives et token");
 
-  const pseudo = (expediteur?.pseudo as string | null) || "Quelqu'un";
+  // Réponse d'un admin : « Vincent », comme dans l'app (« Vincent · prof »).
+  const pseudo = expediteur?.role === "admin"
+    ? "Vincent"
+    : (expediteur?.pseudo as string | null) || "Quelqu'un";
   const body = `${pseudo} a répondu à «${NBSP}${ticket.titre}${NBSP}»`;
-  return await envoyer(destinataires, body, { type: "forum_reply", ticketId }, logPrefix);
+  // sujet, feuilleId, numero : l'app ouvre directement l'exercice concerné
+  // (problème numéroté) sans relire le ticket.
+  return await envoyer(destinataires, body, {
+    type: "forum_reply",
+    ticketId,
+    sujet: ticket.sujet ?? null,
+    feuilleId: ticket.feuille_id ?? null,
+    numero: ticket.numero_exercice ?? null,
+  }, logPrefix);
 }
 
 // Nouvelle question (topic_id null) : tous les admins, sauf l'auteur.
@@ -187,7 +198,13 @@ async function surNouveauTicket(record: Record<string, unknown>) {
   const body = sujet
     ? `Nouvelle question (${sujet})${NBSP}: ${titre}`
     : `Nouvelle question${NBSP}: ${titre}`;
-  return await envoyer(destinataires, body, { type: "forum_ticket", ticketId }, logPrefix);
+  return await envoyer(destinataires, body, {
+    type: "forum_ticket",
+    ticketId,
+    sujet: (record.sujet as string | null) ?? null,
+    feuilleId: (record.feuille_id as string | null) ?? null,
+    numero: (record.numero_exercice as number | null) ?? null,
+  }, logPrefix);
 }
 
 serve(async (req) => {
