@@ -6,6 +6,7 @@ import "katex/dist/katex.min.css";
 import { SITE_URL } from "@/lib/site";
 import { ForumAttenteProvider } from "./components/ForumAttenteProvider";
 import AppDownloadBanner from "./components/AppDownloadBanner";
+import { BarreExerciceProvider } from "./components/exercice/BarreExerciceProvider";
 
 const geistSans = localFont({
   src: "./fonts/GeistVF.woff",
@@ -42,8 +43,11 @@ export default function RootLayout({
     <html lang="fr">
       <body className={`${geistSans.variable} ${geistMono.variable} ${cinzel.variable} antialiased`}>
         <ForumAttenteProvider>
-          <AppDownloadBanner />
-          {children}
+          {/* Inerte sauf pour les comptes du nouvel écran Exercice (lib/featureFlags.ts). */}
+          <BarreExerciceProvider>
+            <AppDownloadBanner />
+            {children}
+          </BarreExerciceProvider>
         </ForumAttenteProvider>
       </body>
     </html>

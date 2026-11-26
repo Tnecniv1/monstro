@@ -9,6 +9,11 @@ const config: Config = {
   ],
   theme: {
     extend: {
+      // Écran Exercice (en test, lib/featureFlags.ts) : barre latérale fixe à
+      // partir de 900 px, comme le grand écran de l'app mobile.
+      screens: {
+        grand: '900px',
+      },
       colors: {
         bg: '#FAFAFA',
         surface: '#FFFFFF',

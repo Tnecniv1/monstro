@@ -15,6 +15,7 @@ import ProchaineAction, { type EtatProchaineAction } from './components/accueil/
 import { chargerParcoursEleve } from '@/lib/parcours/charger'
 import { joursRestants } from '@/lib/parcours/progression'
 import { evaluerParcours } from '@/lib/parcours/suggestion'
+import { voitNouvelEcranExercice } from '@/lib/featureFlags'
 
 export const metadata: Metadata = {
   title: 'Monstro — Apprendre à raisonner.',
@@ -45,6 +46,18 @@ export default async function HomePage() {
     .eq('id', user.id)
     .single()
   const profile = data as (UserProfile & { confidentiel: boolean | null }) | null
+
+  // Nouvel écran Exercice (en test, lib/featureFlags.ts) : barre latérale et
+  // emplacement de l'écran (rempli au prompt 2). ?lecture= ignoré pour l'instant.
+  if (voitNouvelEcranExercice(user.id)) {
+    return (
+      <AvecBarreOnglets profil={{ role: profile?.role ?? null, confidentiel: profile?.confidentiel ?? null, userId: user.id }}>
+        <div className="flex min-h-dvh items-center justify-center px-4">
+          <p className="text-sm font-semibold text-text-muted">Écran Exercice</p>
+        </div>
+      </AvecBarreOnglets>
+    )
+  }
 
   const pseudo = profile?.pseudo ?? user.email ?? ''
   const isAdmin = profile?.role === 'admin'
