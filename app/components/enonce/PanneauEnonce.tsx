@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import type { ExerciceEnCours } from '@/lib/exerciceEnCours'
 import { PageSeule, PagesDefilantes, useDocumentPdf } from './DocumentPdf'
 import VoletForum from './VoletForum'
+import TexteExercice from './TexteExercice'
 
 type Onglet = 'enonce' | 'correction' | 'forum'
 type OngletDocument = Exclude<Onglet, 'forum'>
@@ -140,7 +141,7 @@ export default function PanneauEnonce({
           <p className="min-w-0 flex-1 truncate text-sm font-semibold text-text-primary">{`Exercice ${exercice.exo} · ${libelleOnglet}`}</p>
         </div>
         <div className="flex-1 overflow-y-auto px-5 py-5" style={{ paddingBottom: 'max(20px, env(safe-area-inset-bottom))' }}>
-          <TexteExercice html={html ?? ''} grand />
+          <TexteExercice html={html ?? ''} taille="plein-ecran" />
         </div>
       </div>
     )
@@ -335,19 +336,6 @@ export default function PanneauEnonce({
         )}
       </div>
     </div>
-  )
-}
-
-// HTML rendu côté serveur depuis la table exercice (lib/exerciceTexte.ts,
-// HTML brut du Markdown ignoré). Formules centrées trop larges : défilement.
-function TexteExercice({ html, grand = false }: { html: string; grand?: boolean }) {
-  return (
-    <div
-      className={`prose max-w-none text-text-primary prose-p:text-text-primary prose-strong:text-text-primary prose-pre:text-sm [&_.katex-display]:overflow-x-auto [&_.katex-display]:overflow-y-hidden ${
-        grand ? 'prose-lg' : 'prose-sm sm:prose-base'
-      }`}
-      dangerouslySetInnerHTML={{ __html: html }}
-    />
   )
 }
 

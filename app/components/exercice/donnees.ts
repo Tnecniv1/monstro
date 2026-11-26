@@ -5,11 +5,26 @@ import { CLES_ERREURS, type CompteursErreurs } from '@/lib/erreurs'
 
 type Client = ReturnType<typeof createClient>
 
-// Données de la barre latérale de l'écran Exercice (en test,
+// Données de l'écran Exercice et de sa barre latérale (en test,
 // lib/featureFlags.ts). Port de monstro-expo components/exercice/donnees.ts :
-// mêmes requêtes, mêmes règles (titres, groupes, pastilles).
+// mêmes requêtes, mêmes règles (titres, groupes, pastilles). Sans
+// dépendance au client navigateur : aussi utilisé côté serveur (chargement.ts).
 
-type SessionCourte = { temps_min: number; date: string }
+export type SessionCourte = { temps_min: number; date: string }
+
+// Exercice affiché par l'écran : PDF (bucket pdfs) et texte (feuille publiée,
+// HTML de lib/exerciceTexte.ts).
+export type ExerciceAffiche = {
+  feuilleId: string
+  exo: number
+  titreFeuille: string
+  enonceUrl: string | null
+  correctionUrl: string | null
+  enonceHtml: string | null
+  correctionHtml: string | null
+  // null : prochaine action (pas encore commencée).
+  entrainement: { id: string; sessions: SessionCourte[]; erreurs: number } | null
+}
 
 // Statut affiché par la pastille d'une ligne.
 export type EtatLigne = 'en_cours' | 'reussi' | 'echoue' | 'neutre'
@@ -32,7 +47,7 @@ export type LigneHistorique = {
 
 type Observation = { etat: string | null; updated_at: string | null }
 
-type LigneLue = {
+export type LigneLue = {
   id: string
   feuille_id: string
   ref_exo: number
@@ -44,17 +59,17 @@ type LigneLue = {
   erreur: CompteursErreurs | CompteursErreurs[] | null
 }
 
-const COLONNES_HISTORIQUE = `id, feuille_id, ref_exo, statut, date_creation,
+export const COLONNES_HISTORIQUE = `id, feuille_id, ref_exo, statut, date_creation,
   feuille_entrainement ( titre ),
   observation ( etat, updated_at ),
   session ( temps_min, date ),
   erreur ( ${CLES_ERREURS.join(', ')} )`
 
-function totalErreurs(ligne: CompteursErreurs): number {
+export function totalErreurs(ligne: CompteursErreurs): number {
   return CLES_ERREURS.reduce((somme, k) => somme + (ligne[k] ?? 0), 0)
 }
 
-function versLigne(e: LigneLue): LigneHistorique {
+export function versLigne(e: LigneLue): LigneHistorique {
   const obs = Array.isArray(e.observation) ? e.observation[0] ?? null : e.observation
   const sessions = e.session ?? []
   const ligneErreur = Array.isArray(e.erreur) ? e.erreur[0] ?? null : e.erreur
@@ -99,15 +114,23 @@ export async function chargerHistorique(
 
 // Titre de l'exercice d'après sa place dans le parcours : problème
 // chaotique, sujet d'examen, exercice d'une étape, ou hors parcours.
-export function titreExercice(parcours: ParcoursAccueil | null, feuilleId: string, exo: number): string {
-  if (parcours?.chaotiques.some((c) => c.feuille_id === feuilleId)) return `Problème ${exo}`
+export function categorieExercice(
+  parcours: ParcoursAccueil | null,
+  feuilleId: string,
+  exo: number,
+): { titre: string; chaotique: boolean } {
+  if (parcours?.chaotiques.some((c) => c.feuille_id === feuilleId)) return { titre: `Problème ${exo}`, chaotique: true }
   const etape = parcours?.etapes.find((e) => {
     if (e.feuille_id !== feuilleId) return false
     const { debut, fin } = plageEtape(e)
     return exo >= debut && exo <= fin
   })
-  if (etape?.type === 'examen') return `Sujet ${exo}`
-  return `Exo ${exo}`
+  if (etape?.type === 'examen') return { titre: `Sujet ${exo}`, chaotique: false }
+  return { titre: `Exo ${exo}`, chaotique: false }
+}
+
+export function titreExercice(parcours: ParcoursAccueil | null, feuilleId: string, exo: number): string {
+  return categorieExercice(parcours, feuilleId, exo).titre
 }
 
 // Objectif court, sous le pseudo : « BAC spé maths · J-48 » ; sans date

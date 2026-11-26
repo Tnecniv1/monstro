@@ -16,6 +16,9 @@ import { chargerParcoursEleve } from '@/lib/parcours/charger'
 import { joursRestants } from '@/lib/parcours/progression'
 import { evaluerParcours } from '@/lib/parcours/suggestion'
 import { voitNouvelEcranExercice } from '@/lib/featureFlags'
+import { redirect } from 'next/navigation'
+import EcranExercice from './components/exercice/EcranExercice'
+import { chargerEcranExercice } from './components/exercice/chargement'
 
 export const metadata: Metadata = {
   title: 'Monstro — Apprendre à raisonner.',
@@ -31,7 +34,11 @@ export const metadata: Metadata = {
   },
 }
 
-export default async function HomePage() {
+export default async function HomePage({
+  searchParams,
+}: {
+  searchParams: { [key: string]: string | string[] | undefined }
+}) {
   const supabase = createClient()
   const {
     data: { user },
@@ -48,13 +55,21 @@ export default async function HomePage() {
   const profile = data as (UserProfile & { confidentiel: boolean | null }) | null
 
   // Nouvel écran Exercice (en test, lib/featureFlags.ts) : barre latérale et
-  // emplacement de l'écran (rempli au prompt 2). ?lecture= ignoré pour l'instant.
+  // écran Exercice ; ?lecture=<id> : un exercice passé, en lecture (celui en
+  // cours : l'écran normal).
   if (voitNouvelEcranExercice(user.id)) {
+    const brut = Array.isArray(searchParams.lecture) ? searchParams.lecture[0] : searchParams.lecture
+    const lectureId = brut && /^[0-9a-f-]{36}$/i.test(brut) ? brut : null
+    const donnees = await chargerEcranExercice(supabase, user.id, lectureId)
+    if (donnees.lecture && donnees.lecture !== 'introuvable' && donnees.lecture.bilan.etat === 'en_cours') redirect('/')
     return (
       <AvecBarreOnglets profil={{ role: profile?.role ?? null, confidentiel: profile?.confidentiel ?? null, userId: user.id }}>
-        <div className="flex min-h-dvh items-center justify-center px-4">
-          <p className="text-sm font-semibold text-text-muted">Écran Exercice</p>
-        </div>
+        <EcranExercice
+          key={lectureId ?? 'jour'}
+          userId={user.id}
+          isAdmin={profile?.role === 'admin'}
+          donnees={donnees}
+        />
       </AvecBarreOnglets>
     )
   }

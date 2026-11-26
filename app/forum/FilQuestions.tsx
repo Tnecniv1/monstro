@@ -324,6 +324,7 @@ export function FilQuestion({
   userId,
   isAdmin,
   onSupprimee,
+  nomProf = false,
 }: {
   ticket: ForumTicket
   fil: FilQuestions
@@ -331,6 +332,9 @@ export function FilQuestion({
   isAdmin: boolean
   // Après suppression de la question (page d'une question : retour au forum).
   onSupprimee?: () => void
+  // Écran Exercice : réponse d'un admin signée « Vincent · prof » (petit,
+  // gris) au lieu du pseudo et du badge PROF.
+  nomProf?: boolean
 }) {
   const [envoi, setEnvoi] = useState(false)
   const [erreur, setErreur] = useState<string | null>(null)
@@ -400,9 +404,17 @@ export function FilQuestion({
               <div key={m.id} className="ml-12 space-y-2 rounded-xl bg-bg p-4">
                 <div className="flex items-center gap-2">
                   <Pastille auteur={a} taille="petit" />
-                  <span className="truncate text-sm font-bold text-text-primary">{nomAffiche(a, estMoi)}</span>
-                  {a?.role === 'admin' && (
-                    <span className="shrink-0 rounded bg-accent/10 px-1.5 py-0.5 text-[11px] font-bold text-accent">PROF</span>
+                  {nomProf && !estMoi && a?.role === 'admin' ? (
+                    <span className="truncate text-sm font-bold text-text-primary">
+                      Vincent <span className="text-xs font-semibold text-text-muted">· prof</span>
+                    </span>
+                  ) : (
+                    <>
+                      <span className="truncate text-sm font-bold text-text-primary">{nomAffiche(a, estMoi)}</span>
+                      {a?.role === 'admin' && (
+                        <span className="shrink-0 rounded bg-accent/10 px-1.5 py-0.5 text-[11px] font-bold text-accent">PROF</span>
+                      )}
+                    </>
                   )}
                   <span className="shrink-0 text-xs text-text-muted">{formatRelative(m.created_at)}</span>
                   {(estMoi || isAdmin) && (
