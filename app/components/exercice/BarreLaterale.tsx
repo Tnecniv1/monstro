@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useForumAttente } from '../ForumAttenteProvider'
 import { useBarreExercice } from './BarreExerciceProvider'
 import ContenuBarre from './ContenuBarre'
@@ -17,7 +17,8 @@ import ContenuBarre from './ContenuBarre'
 // - ≥ 900 px : barre fixe à gauche, collée en haut sur toute la hauteur ;
 //   repliée, un ☰ en surimpression en haut à gauche du contenu la rouvre ;
 // - < 900 px : ☰ en surimpression, qui ouvre la barre en tiroir par-dessus
-//   le contenu (fermé par le fond, Échap ou un lien suivi).
+//   le contenu, glissé depuis la gauche (fermé par le fond, Échap, un lien
+//   suivi, ou en le glissant vers la gauche).
 
 export const LARGEUR_BARRE = 260
 
@@ -58,6 +59,9 @@ export default function BarreLaterale({
   const { activer, repliee, setRepliee } = useBarreExercice()
   // Tiroir ouvert (sous 900 px seulement).
   const [tiroir, setTiroir] = useState(false)
+  // Fermeture animée (fond, Échap, bouton, glissement) ; un lien suivi ferme
+  // tout de suite (la page change).
+  const fermerTiroir = useRef<() => void>(() => setTiroir(false))
 
   useEffect(() => {
     activer(userId)
@@ -74,7 +78,7 @@ export default function BarreLaterale({
     if (!tiroir) return
     const grand = window.matchMedia('(min-width: 900px)')
     function touche(e: KeyboardEvent) {
-      if (e.key === 'Escape') setTiroir(false)
+      if (e.key === 'Escape') fermerTiroir.current()
     }
     function largeur() {
       if (grand.matches) setTiroir(false)
@@ -96,7 +100,7 @@ export default function BarreLaterale({
           <span className="flex-1 text-[17px] font-extrabold tracking-[0.04em] text-[#1E2233]">MONSTRO</span>
           <button
             type="button"
-            onClick={() => (enTiroir ? setTiroir(false) : setRepliee(true))}
+            onClick={() => (enTiroir ? fermerTiroir.current() : setRepliee(true))}
             aria-label={enTiroir ? 'Fermer la barre latérale' : 'Replier la barre latérale'}
             className="flex h-11 w-11 items-center justify-center rounded-[10px] hover:bg-[#EEEEF1]"
           >
@@ -175,19 +179,120 @@ export default function BarreLaterale({
 
       {/* < 900 px : tiroir par-dessus le contenu. */}
       {tiroir && (
-        <div className="fixed inset-0 z-50 grand:hidden">
-          <div aria-hidden className="absolute inset-0 bg-[#1E2233]/30" onClick={() => setTiroir(false)} />
-          <aside
-            role="dialog"
-            aria-modal="true"
-            aria-label="Barre latérale"
-            className={`${classesBarre} absolute inset-y-0 left-0 max-w-[85vw]`}
-            style={{ width: LARGEUR_BARRE }}
-          >
-            {contenu(true)}
-          </aside>
-        </div>
+        <Tiroir classes={classesBarre} fermeture={fermerTiroir} onFerme={() => setTiroir(false)}>
+          {contenu(true)}
+        </Tiroir>
       )}
     </>
+  )
+}
+
+const DUREE_TIROIR = 220
+const SEUIL_GLISSEMENT = 80
+
+function mouvementsReduits(): boolean {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+// Tiroir (< 900 px) : entre par la gauche, fond en fondu ; glissé vers la
+// gauche de plus de 80 px, il se ferme. fermeture : rempli ici (fermeture
+// animée, appelée par le fond, Échap et le bouton de la barre).
+function Tiroir({
+  classes,
+  fermeture,
+  onFerme,
+  children,
+}: {
+  classes: string
+  fermeture: React.MutableRefObject<() => void>
+  onFerme: () => void
+  children: ReactNode
+}) {
+  const barreRef = useRef<HTMLElement>(null)
+  const fondRef = useRef<HTMLDivElement>(null)
+  const enCours = useRef(false)
+
+  useLayoutEffect(() => {
+    if (mouvementsReduits()) return
+    barreRef.current?.animate([{ transform: 'translateX(-100%)' }, { transform: 'none' }], {
+      duration: DUREE_TIROIR,
+      easing: 'cubic-bezier(0.33, 1, 0.68, 1)',
+    })
+    fondRef.current?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: DUREE_TIROIR })
+  }, [])
+
+  function fermer() {
+    if (enCours.current) return
+    enCours.current = true
+    const b = barreRef.current
+    if (!b || mouvementsReduits()) return onFerme()
+    const depart = b.style.transform || 'none'
+    const anim = b.animate([{ transform: depart }, { transform: 'translateX(-100%)' }], {
+      duration: 180,
+      easing: 'cubic-bezier(0.32, 0, 0.67, 0)',
+      fill: 'forwards',
+    })
+    fondRef.current?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, fill: 'forwards' })
+    anim.onfinish = onFerme
+  }
+  fermeture.current = fermer
+  useEffect(() => {
+    const f = fermeture
+    return () => {
+      f.current = () => {}
+    }
+  }, [fermeture])
+
+  // Glissement horizontal vers la gauche (doigt ou souris).
+  const glisse = useRef<{ x: number; y: number; id: number; actif: boolean } | null>(null)
+  function debut(e: React.PointerEvent<HTMLElement>) {
+    if (e.pointerType === 'mouse') return
+    glisse.current = { x: e.clientX, y: e.clientY, id: e.pointerId, actif: false }
+  }
+  function mouvement(e: React.PointerEvent<HTMLElement>) {
+    const g = glisse.current
+    const b = barreRef.current
+    if (!g || g.id !== e.pointerId || !b) return
+    const dx = e.clientX - g.x
+    if (!g.actif) {
+      // Geste vertical (défilement de l'historique) : ignoré.
+      if (Math.abs(e.clientY - g.y) > Math.abs(dx)) {
+        glisse.current = null
+        return
+      }
+      if (dx > -8) return
+      g.actif = true
+    }
+    b.style.transform = `translateX(${Math.min(0, dx)}px)`
+  }
+  function fin(e: React.PointerEvent<HTMLElement>) {
+    const g = glisse.current
+    glisse.current = null
+    const b = barreRef.current
+    if (!g || !g.actif || !b) return
+    if (g.x - e.clientX > SEUIL_GLISSEMENT && e.type === 'pointerup') return fermer()
+    const actuel = b.style.transform
+    b.style.transform = ''
+    if (actuel) b.animate([{ transform: actuel }, { transform: 'none' }], { duration: 160 })
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 grand:hidden">
+      <div ref={fondRef} aria-hidden className="absolute inset-0 bg-[#1E2233]/30" onClick={fermer} />
+      <aside
+        ref={barreRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Barre latérale"
+        onPointerDown={debut}
+        onPointerMove={mouvement}
+        onPointerUp={fin}
+        onPointerCancel={fin}
+        className={`${classes} absolute inset-y-0 left-0 max-w-[85vw]`}
+        style={{ width: LARGEUR_BARRE }}
+      >
+        {children}
+      </aside>
+    </div>
   )
 }

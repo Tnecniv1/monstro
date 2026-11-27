@@ -10,4 +10,27 @@ body {
   .text-balance {
     text-wrap: balance;
   }
+
+  /* Barre de défilement fine et discrète (écran Exercice) : pas celle de
+     Windows ; visible seulement au survol de la zone. */
+  .defilement-fin {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+  .defilement-fin:hover {
+    scrollbar-color: #d6d6dc transparent;
+  }
+  .defilement-fin::-webkit-scrollbar {
+    width: 6px;
+  }
+  .defilement-fin::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .defilement-fin::-webkit-scrollbar-thumb {
+    border-radius: 3px;
+    background: transparent;
+  }
+  .defilement-fin:hover::-webkit-scrollbar-thumb {
+    background: #d6d6dc;
+  }
 }

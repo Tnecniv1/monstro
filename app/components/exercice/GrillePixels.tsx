@@ -58,7 +58,8 @@ export default function GrillePixels({
   objectif: string | null
   // Zone de contenu couverte (bord gauche : celui de l'écran Exercice).
   zoneRef: React.RefObject<HTMLElement>
-  onFermee: () => void
+  // suivant : fermée par « Exercice suivant » (le parent ouvre Suggestion).
+  onFermee: (suivant: boolean) => void
 }) {
   const feuilleRef = useRef<HTMLDivElement>(null)
   const [gauche, setGauche] = useState(0)
@@ -136,13 +137,13 @@ export default function GrillePixels({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ouverte, cible !== null])
 
-  function fermer() {
+  function fermer(suivant = false) {
     if (fermeture.current) return
     fermeture.current = true
     setEnVol(false)
     const el = feuilleRef.current
     if (!el) {
-      onFermee()
+      onFermee(suivant)
       return
     }
     const anim = el.animate(
@@ -153,7 +154,7 @@ export default function GrillePixels({
       ],
       { duration: reduits ? 150 : DUREE_FERMETURE, easing: 'cubic-bezier(0.32, 0, 0.67, 0)', fill: 'forwards' },
     )
-    anim.onfinish = () => onFermee()
+    anim.onfinish = () => onFermee(suivant)
   }
   const fermerRef = useRef(fermer)
   fermerRef.current = fermer
@@ -184,7 +185,7 @@ export default function GrillePixels({
             <p className="min-w-0 flex-1 truncate text-[15px] font-extrabold text-[#1E2233]">{objectif ?? ''}</p>
             <button
               type="button"
-              onClick={fermer}
+              onClick={() => fermer()}
               aria-label="Fermer"
               autoFocus
               className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-[#EEEEF1]"
@@ -238,7 +239,7 @@ export default function GrillePixels({
           {celebration && (
             <button
               type="button"
-              onClick={fermer}
+              onClick={() => fermer(true)}
               className="mx-auto mt-4 flex h-12 min-w-[200px] items-center justify-center rounded-[14px] bg-[#6D28D9] px-6 text-[15px] font-extrabold text-white hover:opacity-90"
             >
               Exercice suivant

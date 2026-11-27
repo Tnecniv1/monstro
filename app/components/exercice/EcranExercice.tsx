@@ -13,11 +13,14 @@ import EnonceExercice, { SelecteurOnglet, type Onglet } from './EnonceExercice'
 import MenuSuivi, { type SuiteFermeture } from './MenuSuivi'
 import QuestionsExercice from './QuestionsExercice'
 import type { Celebration, Origine } from './GrillePixels'
-import type { DonneesEcran } from './chargement'
+import type { SuiteSuggestion } from './Suggestion'
+import { useGrandEcran } from './FenetreBas'
+import type { ChoixExercice, DonneesEcran } from './chargement'
 import { formatDuree, libelleErreurs, type ExerciceAffiche, type LigneHistorique } from './donnees'
 
-// Grille des pixels chargée à la première ouverture.
+// Grille des pixels et Suggestion chargées à la première ouverture.
 const GrillePixels = dynamic(() => import('./GrillePixels'), { ssr: false })
+const Suggestion = dynamic(() => import('./Suggestion'), { ssr: false })
 
 // Écran Exercice (EN TEST : lib/featureFlags.ts), « / » du web. Port de
 // monstro-expo screens/ExerciceScreen.tsx (grand écran) : colonne centrée
@@ -27,9 +30,11 @@ const GrillePixels = dynamic(() => import('./GrillePixels'), { ssr: false })
 // sur la page (ou carte PDF) ; « TES QUESTIONS » puis les questions des
 // autres élèves, repliées ; champ de question collé en bas de l'écran.
 // Données chargées côté serveur (chargement.ts) :
-// - exercice du jour : l'entraînement en cours, sinon la prochaine action
-//   du parcours (pas encore commencée : énoncé seul) ; ni l'un ni l'autre :
-//   état vide, vers /entrainement ;
+// - exercice du jour : l'entraînement en cours, sinon l'aperçu choisi dans
+//   Suggestion (?choix=), sinon la prochaine action du parcours (une
+//   correction en cours ne la bloque pas) ; pas encore commencé : énoncé
+//   seul, pastille « Commencer », le + ouvre Suggestion ; rien : état vide,
+//   « Choisir un exercice » ouvre Suggestion ;
 // - ?lecture=<id> : un exercice passé, EN LECTURE : bandeau du bilan,
 //   correction ouverte par défaut, champ de question seul (sans +), lien de
 //   retour vers l'exercice du jour.
@@ -40,6 +45,11 @@ const GrillePixels = dynamic(() => import('./GrillePixels'), { ssr: false })
 // Succès confirmé : la grille s'ouvre tout de suite depuis l'anneau, avec la
 // célébration (pixels + 1 calculé localement, sans attendre le rechargement).
 // Anneau : ouvre la grille (GrillePixels).
+// Suggestion (« Exercice suivant ») : après un Échec (tout de suite, la
+// proposition arrive avec le rechargement), après « Exercice suivant » de la
+// grille, depuis le + d'un exercice pas encore commencé et depuis l'état
+// vide. Fermée sans commencer : l'écran montre le choix en aperçu.
+// Moins de 900 px : le menu du + est une feuille qui monte du bas.
 // Remonté (key, app/page.tsx) à chaque changement d'exercice affiché.
 
 const VERT = '#16784C'
@@ -55,13 +65,17 @@ export default function EcranExercice({
   userId,
   isAdmin,
   donnees,
+  choix,
 }: {
   userId: string
   isAdmin: boolean
   donnees: DonneesEcran
+  // ?choix= de l'adresse (aperçu choisi dans Suggestion).
+  choix: { feuilleId: string; exo: number } | null
 }) {
   const router = useRouter()
-  const { publier, objectif } = useBarreExercice()
+  const grand = useGrandEcran()
+  const { publier, objectif, parcours } = useBarreExercice()
   const { exercice, categorie, lecture, pixels, erreur } = donnees
   const lu = lecture && lecture !== 'introuvable' ? lecture : null
   const enLecture = lecture !== null
@@ -89,6 +103,11 @@ export default function EcranExercice({
   // arrive (autres données), le vrai nombre les remplace.
   const [pixelsLocaux, setPixelsLocaux] = useState<{ valeur: number; avant: DonneesEcran } | null>(null)
   const pixelsAnneau = pixelsLocaux && pixelsLocaux.avant === donnees ? pixelsLocaux.valeur : pixels
+  // Suggestion ouverte ; attente : données d'avant le rechargement (après un
+  // Échec), la proposition n'est connue qu'à l'arrivée des nouvelles.
+  const [suggestion, setSuggestion] = useState<{ attente: DonneesEcran | null } | null>(null)
+  const [creation, setCreation] = useState(false)
+  const [erreurCreation, setErreurCreation] = useState<string | null>(null)
 
   const idAffiche = enLecture ? lu?.bilan.id ?? null : exercice?.entrainement?.id ?? null
   useEffect(() => {
@@ -138,7 +157,61 @@ export default function EcranExercice({
       setPixelsLocaux({ valeur: a, avant: donnees })
       ouvrirGrille({ de: pixelsAnneau, a, titre })
     }
+    // Échec : Suggestion tout de suite, en attente de la proposition.
+    if (suite === 'echec') setSuggestion({ attente: donnees })
     recharger()
+  }
+
+  // Proposition de Suggestion : l'exercice affiché s'il n'est pas commencé
+  // (aperçu ou prochaine action), sinon la prochaine action du parcours.
+  const attenteSuggestion = !!suggestion?.attente && suggestion.attente === donnees
+  const nonCommence = !enLecture && exercice && !exercice.entrainement ? exercice : null
+  const initiale: ChoixExercice | null = attenteSuggestion
+    ? null
+    : nonCommence
+      ? { feuilleId: nonCommence.feuilleId, exo: nonCommence.exo, titreFeuille: nonCommence.titreFeuille }
+      : donnees.suggere
+
+  function ouvrirSuggestion() {
+    setErreurCreation(null)
+    setSuggestion({ attente: null })
+  }
+
+  // Retour à l'exercice du jour (adresse sans ?choix=) et relecture.
+  function apresCreation() {
+    if (choix) router.replace('/')
+    recharger()
+  }
+
+  function suggestionFermee(suite: SuiteSuggestion) {
+    setSuggestion(null)
+    if (suite.type === 'commence') {
+      apresCreation()
+      return
+    }
+    // Fermée sans commencer : le choix en aperçu (sauf s'il est déjà affiché,
+    // ou si un exercice est en cours).
+    const c = suite.choix
+    if (!c || exercice?.entrainement) return
+    if (exercice && c.feuilleId === exercice.feuilleId && c.exo === exercice.exo) return
+    const s = donnees.suggere
+    if (s && c.feuilleId === s.feuilleId && c.exo === s.exo) router.replace('/')
+    else router.replace(`/?choix=${c.feuilleId}.${c.exo}`)
+  }
+
+  // Pastille « Commencer » d'un exercice pas encore commencé.
+  async function commencerAffiche() {
+    if (!nonCommence || creation) return
+    setCreation(true)
+    setErreurCreation(null)
+    const { creerEntrainement } = await import('@/lib/entrainementActions')
+    const err = await creerEntrainement(userId, nonCommence.feuilleId, nonCommence.exo)
+    setCreation(false)
+    if (err) {
+      setErreurCreation(`Exercice non commencé : ${err}`)
+      return
+    }
+    apresCreation()
   }
 
   // « Envoyer une photo » : sélecteur de fichier ouvert pendant le clic.
@@ -199,12 +272,13 @@ export default function EcranExercice({
       <div className="py-16 text-center">
         {erreur && <p className="mb-3 text-[15px] text-danger">{erreur}</p>}
         <p className="text-lg font-extrabold text-[#1E2233]">Aucun exercice en cours.</p>
-        <Link
-          href="/entrainement"
+        <button
+          type="button"
+          onClick={ouvrirSuggestion}
           className="mt-5 inline-flex min-h-[48px] items-center rounded-xl bg-[#6D28D9] px-6 text-[15px] font-bold text-white hover:opacity-90"
         >
           Choisir un exercice
-        </Link>
+        </button>
       </div>
     )
   } else {
@@ -241,7 +315,7 @@ export default function EcranExercice({
         <AnneauPixels pixels={pixelsAnneau} boutonRef={anneauRef} onOuvrir={() => ouvrirGrille(null)} />
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <div className="defilement-fin min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <main className="mx-auto w-full max-w-[720px] px-5 pb-8 grand:px-6">{contenu}</main>
       </div>
 
@@ -259,9 +333,31 @@ export default function EcranExercice({
               />
             ) : (
               <>
+                {nonCommence && (
+                  <div className="mb-2.5 flex flex-col items-center">
+                    <button
+                      type="button"
+                      onClick={commencerAffiche}
+                      disabled={creation}
+                      className="flex h-10 min-w-[140px] items-center justify-center rounded-full bg-[#6D28D9] px-5 text-sm font-extrabold text-white shadow-[0_4px_12px_rgba(109,40,217,0.25)] hover:opacity-90 disabled:opacity-60"
+                    >
+                      {creation ? (
+                        <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+                      ) : (
+                        `Commencer ${titre}`
+                      )}
+                    </button>
+                    {erreurCreation && (
+                      <p role="alert" className="mt-1.5 text-center text-xs text-danger">
+                        {erreurCreation}
+                      </p>
+                    )}
+                  </div>
+                )}
                 {menu && enCours && (
                   <div className="absolute bottom-full left-5 right-5 grand:left-6 grand:right-6">
                     <MenuSuivi
+                      feuille={!grand}
                       titre={titre}
                       entrainementId={enCours.id}
                       sessions={enCours.sessions}
@@ -283,8 +379,8 @@ export default function EcranExercice({
                   onImage={setPhoto}
                   plusRef={plusRef}
                   // + : suivi de l'entraînement en cours ; exercice pas encore
-                  // commencé : Suggestion (prompt 4), sans effet pour l'instant.
-                  onPlus={enCours ? () => (menu ? fermerMenu.current() : setMenu(true)) : () => {}}
+                  // commencé : Suggestion.
+                  onPlus={enCours ? () => (menu ? fermerMenu.current() : setMenu(true)) : ouvrirSuggestion}
                 />
               </>
             )}
@@ -300,8 +396,24 @@ export default function EcranExercice({
           celebration={grille.celebration}
           objectif={objectif}
           zoneRef={racineRef}
-          // « Exercice suivant » ouvrira Suggestion (prompt 4).
-          onFermee={() => setGrille(null)}
+          // « Exercice suivant » : Suggestion (les données sont en général
+          // déjà relues ; sinon elle attend la proposition).
+          onFermee={(suivant) => {
+            const avant = pixelsLocaux?.avant ?? null
+            setGrille(null)
+            if (suivant) setSuggestion({ attente: avant })
+          }}
+        />
+      )}
+
+      {suggestion && (
+        <Suggestion
+          userId={userId}
+          parcours={parcours}
+          initiale={initiale}
+          suggere={donnees.suggere}
+          attente={attenteSuggestion}
+          onFermer={suggestionFermee}
         />
       )}
     </div>

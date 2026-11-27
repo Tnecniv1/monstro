@@ -62,12 +62,17 @@ export default async function HomePage({
   if (voitNouvelEcranExercice(user.id)) {
     const brut = Array.isArray(searchParams.lecture) ? searchParams.lecture[0] : searchParams.lecture
     const lectureId = brut && /^[0-9a-f-]{36}$/i.test(brut) ? brut : null
-    const donnees = await chargerEcranExercice(supabase, user.id, lectureId)
+    // ?choix=<feuilleId>.<exo> : aperçu d'un exercice choisi dans Suggestion.
+    const choixBrut = Array.isArray(searchParams.choix) ? searchParams.choix[0] : searchParams.choix
+    const m = choixBrut?.match(/^([0-9a-f-]{36})\.([1-9][0-9]{0,3})$/i)
+    const choix = m ? { feuilleId: m[1], exo: Number(m[2]) } : null
+    const donnees = await chargerEcranExercice(supabase, user.id, lectureId, lectureId ? null : choix)
     if (donnees.lecture && donnees.lecture !== 'introuvable' && donnees.lecture.bilan.etat === 'en_cours') redirect('/')
     return (
       <AvecBarreOnglets profil={{ role: profile?.role ?? null, confidentiel: profile?.confidentiel ?? null, userId: user.id }}>
         <EcranExercice
           key={lectureId ?? 'jour'}
+          choix={choix}
           userId={user.id}
           isAdmin={profile?.role === 'admin'}
           donnees={donnees}

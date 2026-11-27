@@ -6,8 +6,8 @@ import { QRCodeSVG } from 'qrcode.react'
 import { createClient } from '@/lib/supabase/client'
 import { PUBLIC_PATHS, isVitrine } from '@/lib/access'
 import { voitNouvelEcranExercice } from '@/lib/featureFlags'
+import { APP_STORE_URL } from '@/lib/appStore'
 
-const APP_STORE_URL = 'https://apps.apple.com/app/id6768066030'
 const DISMISS_KEY = 'monstro_app_banner_dismissed'
 
 // Admin, et pages plein écran (lecture d'une feuille, missions) : pas de bandeau.

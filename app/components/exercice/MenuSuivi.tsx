@@ -10,6 +10,7 @@ import {
   terminerEntrainement,
 } from '@/lib/entrainementActions'
 import { formatDuree, libelleErreurs, type SessionCourte } from './donnees'
+import FenetreBas, { type FenetreBasRef } from './FenetreBas'
 
 // Suivi de l'entraînement en cours : menu flottant ancré au-dessus du + du
 // champ de question (360 px, fond blanc, bordure #ECECEF, rayon 16, ombre ;
@@ -21,6 +22,8 @@ import { formatDuree, libelleErreurs, type SessionCourte } from './donnees'
 // Vue Erreurs : la grille C1…R4 avec un compteur par code, enregistrée au
 // retour ou à la fermeture (en échec, le menu reste ouvert sur la grille).
 // Fermeture : clic à l'extérieur (hors du +, qui bascule lui-même), Échap.
+// Version étroite (feuille) : feuille qui monte du bas (FenetreBas), fermée
+// par le fond, Échap ou en la glissant vers le bas.
 
 const MINUTES_DEFAUT = 20
 const MINUTES_MIN = 1
@@ -59,6 +62,7 @@ export default function MenuSuivi({
   totalErreurs,
   plusRef,
   demandeFermeture,
+  feuille = false,
   onModifie,
   onPhoto,
   onFermer,
@@ -72,6 +76,8 @@ export default function MenuSuivi({
   plusRef: RefObject<HTMLElement>
   // Rempli ici : le parent demande la fermeture (clic sur le +).
   demandeFermeture: MutableRefObject<() => void>
+  // Version étroite (< 900 px) : feuille du bas au lieu du menu flottant.
+  feuille?: boolean
   // Session ajoutée ou erreurs enregistrées : le parent relit l'entraînement.
   onModifie: () => void
   // « Envoyer une photo » : appelé pendant le clic (le sélecteur de fichier
@@ -80,6 +86,7 @@ export default function MenuSuivi({
   onFermer: (suite: SuiteFermeture) => void
 }) {
   const menuRef = useRef<HTMLDivElement>(null)
+  const fenetreRef = useRef<FenetreBasRef>(null)
   const vueRef = useRef<HTMLDivElement>(null)
   const fermeture = useRef(false)
   const [vue, setVue] = useState<Vue>('principale')
@@ -119,15 +126,16 @@ export default function MenuSuivi({
       setErreurGrille(`Erreurs non enregistrées : ${err}`)
       return
     }
+    await fenetreRef.current?.fermer()
     onFermer(suite)
   }
   const fermerRef = useRef(fermer)
   fermerRef.current = fermer
   demandeFermeture.current = () => fermerRef.current()
 
-  // Apparition : monte de 8 px en fondu (150 ms).
+  // Apparition : monte de 8 px en fondu (150 ms) ; la feuille s'anime seule.
   useEffect(() => {
-    if (mouvementsReduits()) return
+    if (feuille || mouvementsReduits()) return
     menuRef.current?.animate(
       [
         { opacity: 0, transform: 'translateY(8px)' },
@@ -135,6 +143,7 @@ export default function MenuSuivi({
       ],
       { duration: 150, easing: 'cubic-bezier(0.33, 1, 0.68, 1)' },
     )
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   // Clic extérieur (hors du +) et Échap : fermeture.
@@ -142,6 +151,8 @@ export default function MenuSuivi({
     function clic(e: MouseEvent) {
       const cible = e.target as Node
       if (menuRef.current?.contains(cible) || plusRef.current?.contains(cible)) return
+      // Feuille : la poignée (hors du menu) sert à glisser, pas à fermer.
+      if ((cible as Element).closest?.('[role="dialog"]')) return
       fermerRef.current()
     }
     function touche(e: KeyboardEvent) {
@@ -408,6 +419,28 @@ export default function MenuSuivi({
     </>
   )
 
+  const defilement = (
+    <div className="min-h-0 overflow-y-auto overflow-x-hidden px-5 pb-4">
+      <div ref={vueRef}>{vue === 'principale' ? principale : grille}</div>
+    </div>
+  )
+
+  if (feuille) {
+    return (
+      <FenetreBas
+        ref={fenetreRef}
+        centre={false}
+        label={`Suivi · ${titre}`}
+        onDemandeFermeture={() => fermerRef.current()}
+        fermetureParContenu
+      >
+        <div ref={menuRef} className="flex min-h-0 flex-col">
+          {defilement}
+        </div>
+      </FenetreBas>
+    )
+  }
+
   return (
     <div
       ref={menuRef}
@@ -416,9 +449,7 @@ export default function MenuSuivi({
       className="absolute bottom-full left-0 z-20 mb-2 flex w-[360px] max-w-full flex-col overflow-hidden rounded-2xl border border-[#ECECEF] bg-white shadow-[0_12px_32px_rgba(30,34,51,0.14)]"
       style={{ maxHeight: '70vh' }}
     >
-      <div className="min-h-0 overflow-y-auto overflow-x-hidden px-5 pb-4">
-        <div ref={vueRef}>{vue === 'principale' ? principale : grille}</div>
-      </div>
+      {defilement}
     </div>
   )
 }

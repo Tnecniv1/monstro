@@ -1,13 +1,15 @@
 'use client'
 
 import Link from 'next/link'
+import dynamic from 'next/dynamic'
 import { useRouter } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import Avatar from '../Avatar'
 import PastilleCompteur from '../PastilleCompteur'
 import { useBarreExercice } from './BarreExerciceProvider'
-import { formatDuree, grouperHistorique, libelleErreurs, titreExercice, type LigneHistorique } from './donnees'
+import { APP_STORE_URL } from '@/lib/appStore'
+import { formatDuree, grouperHistorique, titreExercice, type LigneHistorique } from './donnees'
 
 // Contenu de la barre latérale de l'écran Exercice (en test), sous les
 // pages : recherche (locale), historique en trois groupes (EN COURS, CETTE
@@ -16,12 +18,20 @@ import { formatDuree, grouperHistorique, libelleErreurs, titreExercice, type Lig
 // monstro-expo components/exercice/ContenuBarre.tsx.
 // Une ligne EN COURS ouvre « / » ; une ligne terminée, « /?lecture=<id> ».
 // onChoisir : appelé à chaque lien suivi (ferme le tiroir sous 900 px).
+// Au-dessus du compte : « Télécharger l'app », QR code dans une petite
+// fenêtre (remplace le bandeau, masqué sur cet écran).
 
 const GRIS_TITRE = '#5B5D6E'
 const VERT = '#16784C'
 const VERT_FOND = '#E7F6EE'
 const ROUGE = '#B8472A'
 const ROUGE_FOND = '#FDEEE9'
+
+// QR code chargé à l'ouverture de « Télécharger l'app ».
+const QrApp = dynamic(() => import('./QrApp'), {
+  ssr: false,
+  loading: () => <span className="block h-[140px] w-[140px]" />,
+})
 
 // Distance au bas de la liste (px) à partir de laquelle la page suivante est lue.
 const SEUIL_SUITE = 200
@@ -41,8 +51,31 @@ export default function ContenuBarre({
   const { profil, parcours, objectif, lignes, chargement, fin, erreur, chargerSuite, idAffiche } = useBarreExercice()
   const [recherche, setRecherche] = useState('')
   const [menu, setMenu] = useState(false)
+  const [qr, setQr] = useState(false)
   const compteRef = useRef<HTMLDivElement>(null)
   const boutonCompte = useRef<HTMLButtonElement>(null)
+  const appRef = useRef<HTMLDivElement>(null)
+  const boutonApp = useRef<HTMLButtonElement>(null)
+
+  // Fenêtre du QR code : fermée au clic extérieur et avec Échap.
+  useEffect(() => {
+    if (!qr) return
+    function clic(e: MouseEvent) {
+      if (appRef.current && !appRef.current.contains(e.target as Node)) setQr(false)
+    }
+    function touche(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setQr(false)
+        boutonApp.current?.focus()
+      }
+    }
+    document.addEventListener('mousedown', clic)
+    document.addEventListener('keydown', touche)
+    return () => {
+      document.removeEventListener('mousedown', clic)
+      document.removeEventListener('keydown', touche)
+    }
+  }, [qr])
 
   // Menu du compte : fermé au clic extérieur (hors ligne du compte, qui le
   // referme elle-même) et avec Échap.
@@ -123,7 +156,7 @@ export default function ContenuBarre({
       </label>
 
       {/* Historique */}
-      <div className="min-h-0 flex-1 overflow-y-auto" onScroll={defilement}>
+      <div className="defilement-fin min-h-0 flex-1 overflow-y-auto" onScroll={defilement}>
         {groupes.map((g) => (
           <section key={g.titre}>
             <h2
@@ -159,8 +192,43 @@ export default function ContenuBarre({
         {erreur && <p className="px-4 py-2 text-[13px] text-danger">{erreur}</p>}
       </div>
 
+      {/* Télécharger l'app : QR code au-dessus de la ligne */}
+      <div ref={appRef} className="relative border-t border-[#ECECEF] px-2 pt-1.5">
+        {qr && (
+          <div
+            role="dialog"
+            aria-label="Télécharger l’app Monstro"
+            className="absolute inset-x-2 bottom-full z-10 mb-2 flex flex-col items-center rounded-2xl border border-[#ECECEF] bg-white px-4 pb-4 pt-5 text-center shadow-[0_12px_32px_rgba(30,34,51,0.14)]"
+          >
+            <QrApp url={APP_STORE_URL} />
+            <p className="mt-3 text-sm font-extrabold text-[#1E2233]">Scanne avec ton iPhone</p>
+            <a
+              href={APP_STORE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-1 inline-flex min-h-[36px] items-center text-[13px] font-semibold text-[#6D28D9] hover:underline"
+            >
+              Ouvrir l’App Store
+            </a>
+          </div>
+        )}
+        <button
+          ref={boutonApp}
+          type="button"
+          onClick={() => setQr((o) => !o)}
+          aria-expanded={qr}
+          className="flex min-h-[36px] w-full items-center gap-2 rounded-[10px] px-2.5 text-left text-[13px] font-semibold text-[#6B6D80] hover:bg-[#EEEEF1] hover:text-[#1E2233]"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <rect x="6" y="2.5" width="12" height="19" rx="2.5" />
+            <path d="M11 18.5h2" />
+          </svg>
+          Télécharger l’app
+        </button>
+      </div>
+
       {/* Compte */}
-      <div ref={compteRef} className="relative border-t border-[#ECECEF] px-2 pb-[calc(8px+env(safe-area-inset-bottom))] pt-2">
+      <div ref={compteRef} className="relative px-2 pb-[calc(8px+env(safe-area-inset-bottom))] pt-1">
         {menu && (
           <ul
             role="menu"
@@ -239,10 +307,12 @@ function Ligne({
   affichee: boolean
   onChoisir: () => void
 }) {
+  // Durée et erreurs en premier, abrégées (« 25 min · 5 err. »), la feuille
+  // ensuite : c'est elle qui est coupée si la place manque.
   const morceaux = [
-    ligne.titreFeuille,
     ligne.minutes !== null ? formatDuree(ligne.minutes) : null,
-    ligne.erreurs !== null ? libelleErreurs(ligne.erreurs) : null,
+    ligne.erreurs !== null ? `${ligne.erreurs} err.` : null,
+    ligne.titreFeuille,
   ].filter((m): m is string => !!m)
 
   return (

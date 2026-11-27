@@ -129,10 +129,17 @@ async function compterPixels(supabase: Client, userId: string): Promise<number> 
 
 export type Categorie = { titre: string; chaotique: boolean }
 
+// Exercice proposé par Suggestion (carte « Exercice suivant »).
+export type ChoixExercice = { feuilleId: string; exo: number; titreFeuille?: string }
+
 export type DonneesEcran = {
   pixels: number
-  // Exercice du jour : en cours, sinon prochaine action ; null : ni l'un ni l'autre.
+  // Exercice du jour : en cours, sinon l'aperçu choisi dans Suggestion
+  // (?choix=), sinon la prochaine action ; null : rien de tout ça.
   exercice: ExerciceAffiche | null
+  // Prochaine action du parcours (carte de Suggestion) ; null sans parcours
+  // ou parcours terminé.
+  suggere: ChoixExercice | null
   categorie: Categorie | null
   // ?lecture= : l'entraînement passé ; 'introuvable' si l'id ne donne rien.
   lecture: { exercice: ExerciceAffiche; bilan: LigneHistorique; categorie: Categorie } | 'introuvable' | null
@@ -143,6 +150,7 @@ export async function chargerEcranExercice(
   supabase: Client,
   userId: string,
   lectureId: string | null,
+  choix: { feuilleId: string; exo: number } | null = null,
 ): Promise<DonneesEcran> {
   const [pixels, parcours, enCours, lu] = await Promise.all([
     compterPixels(supabase, userId).catch((e: Error) => {
@@ -165,22 +173,32 @@ export async function chargerEcranExercice(
       : Promise.resolve(null),
   ])
 
+  // Prochaine action du parcours. Sans entraînement en cours, une activité en
+  // cours ne peut être qu'une correction (ouverte depuis /entrainement) :
+  // elle ne bloque pas la proposition, calculée comme si elle n'existait pas.
+  let suggere: ChoixExercice | null = null
+  if (parcours && enCours !== undefined) {
+    const action = evaluerParcours(enCours ? parcours : { ...parcours, activiteEnCours: false }).action
+    if (action?.type === 'commencer') suggere = { feuilleId: action.feuilleId, exo: action.exo }
+  }
+
   let exercice = enCours ?? null
   let erreur = enCours === undefined ? 'Impossible de charger l’exercice.' : null
-  if (!exercice && enCours !== undefined && parcours) {
-    const action = evaluerParcours(parcours).action
-    if (action?.type === 'commencer') {
-      exercice = await chargerExercice(supabase, action.feuilleId, action.exo).catch((e: Error) => {
-        console.error('[écran exercice] prochaine action', e.message)
-        erreur = 'Impossible de charger l’exercice.'
-        return null
-      })
-    }
+  // Aperçu (choisi dans Suggestion), sinon la prochaine action.
+  const aCharger = !exercice && enCours !== undefined ? choix ?? suggere : null
+  if (aCharger) {
+    exercice = await chargerExercice(supabase, aCharger.feuilleId, aCharger.exo).catch((e: Error) => {
+      console.error('[écran exercice] exercice à commencer', e.message)
+      erreur = 'Impossible de charger l’exercice.'
+      return null
+    })
   }
+  if (suggere && exercice?.feuilleId === suggere.feuilleId) suggere = { ...suggere, titreFeuille: exercice.titreFeuille }
 
   return {
     pixels,
     exercice,
+    suggere,
     categorie: exercice ? categorieExercice(parcours, exercice.feuilleId, exercice.exo) : null,
     lecture: !lectureId
       ? null
