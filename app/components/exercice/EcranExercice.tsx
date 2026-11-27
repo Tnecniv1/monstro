@@ -1,16 +1,23 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useState } from 'react'
+import dynamic from 'next/dynamic'
+import { useRouter } from 'next/navigation'
+import { useEffect, useRef, useState } from 'react'
 import { useFilQuestions } from '../../forum/FilQuestions'
 import { TICKET_COLUMNS } from '../../forum/types'
 import AnneauPixels from './AnneauPixels'
 import { useBarreExercice } from './BarreExerciceProvider'
 import ChampQuestion from './ChampQuestion'
 import EnonceExercice, { SelecteurOnglet, type Onglet } from './EnonceExercice'
+import MenuSuivi, { type SuiteFermeture } from './MenuSuivi'
 import QuestionsExercice from './QuestionsExercice'
+import type { Celebration, Origine } from './GrillePixels'
 import type { DonneesEcran } from './chargement'
 import { formatDuree, libelleErreurs, type ExerciceAffiche, type LigneHistorique } from './donnees'
+
+// Grille des pixels chargée à la première ouverture.
+const GrillePixels = dynamic(() => import('./GrillePixels'), { ssr: false })
 
 // Écran Exercice (EN TEST : lib/featureFlags.ts), « / » du web. Port de
 // monstro-expo screens/ExerciceScreen.tsx (grand écran) : colonne centrée
@@ -27,6 +34,12 @@ import { formatDuree, libelleErreurs, type ExerciceAffiche, type LigneHistorique
 //   correction ouverte par défaut, champ de question seul (sans +), lien de
 //   retour vers l'exercice du jour.
 // La ligne de l'exercice à l'écran est surlignée dans la barre latérale.
+// + (exercice en cours) : menu de suivi (MenuSuivi : sessions, erreurs,
+// photo, Échec / Succès). Après chaque écriture, données du serveur relues
+// (router.refresh) et historique de la barre relu, en arrière-plan. Après un
+// Succès confirmé : la grille s'ouvre tout de suite depuis l'anneau, avec la
+// célébration (pixels + 1 calculé localement, sans attendre le rechargement).
+// Anneau : ouvre la grille (GrillePixels).
 // Remonté (key, app/page.tsx) à chaque changement d'exercice affiché.
 
 const VERT = '#16784C'
@@ -47,7 +60,8 @@ export default function EcranExercice({
   isAdmin: boolean
   donnees: DonneesEcran
 }) {
-  const { publier } = useBarreExercice()
+  const router = useRouter()
+  const { publier, objectif } = useBarreExercice()
   const { exercice, categorie, lecture, pixels, erreur } = donnees
   const lu = lecture && lecture !== 'introuvable' ? lecture : null
   const enLecture = lecture !== null
@@ -57,10 +71,93 @@ export default function EcranExercice({
   const cat = enLecture ? lu?.categorie ?? null : categorie
   const titre = cat?.titre ?? (affiche ? `Exo ${affiche.exo}` : '')
 
+  const racineRef = useRef<HTMLDivElement>(null)
+  const anneauRef = useRef<HTMLButtonElement>(null)
+  const plusRef = useRef<HTMLButtonElement>(null)
+  const fichierRef = useRef<HTMLInputElement>(null)
+  // Menu de suivi (+), photo jointe au champ, grille des pixels.
+  const [menu, setMenu] = useState(false)
+  // Fermeture du menu demandée par le + (erreurs modifiées enregistrées d'abord).
+  const fermerMenu = useRef<() => void>(() => setMenu(false))
+  const [photo, setPhoto] = useState<File | null>(null)
+  const [erreurPhoto, setErreurPhoto] = useState<string | null>(null)
+  const [grille, setGrille] = useState<{ origine: Origine; celebration: Celebration | null } | null>(null)
+  // Nouvelle version : l'historique de la barre latérale est relu.
+  const [version, setVersion] = useState(0)
+  // Pixels calculés localement après un Succès (+1), affichés par l'anneau
+  // tant que les données d'avant sont à l'écran ; dès que le rechargement
+  // arrive (autres données), le vrai nombre les remplace.
+  const [pixelsLocaux, setPixelsLocaux] = useState<{ valeur: number; avant: DonneesEcran } | null>(null)
+  const pixelsAnneau = pixelsLocaux && pixelsLocaux.avant === donnees ? pixelsLocaux.valeur : pixels
+
   const idAffiche = enLecture ? lu?.bilan.id ?? null : exercice?.entrainement?.id ?? null
   useEffect(() => {
-    publier({ idAffiche, version: 0 })
-  }, [idAffiche, publier])
+    publier({ idAffiche, version })
+  }, [idAffiche, version, publier])
+
+  // La page elle-même ne défile jamais tant que l'écran est affiché (la
+  // barre latérale et la zone de l'exercice ont leur propre défilement).
+  useEffect(() => {
+    const html = document.documentElement
+    const avant = html.style.overflow
+    html.style.overflow = 'hidden'
+    return () => {
+      html.style.overflow = avant
+    }
+  }, [])
+
+  // Session ajoutée, erreurs enregistrées, exercice terminé : données du
+  // serveur relues (sessions, pixels, exercice du jour) et historique relu.
+  function recharger() {
+    router.refresh()
+    setVersion((v) => v + 1)
+  }
+
+  // Grille ouverte depuis la position de l'anneau (mesurée à l'instant).
+  function ouvrirGrille(celebration: Celebration | null) {
+    const b = anneauRef.current?.getBoundingClientRect()
+    setGrille({ origine: b ? { x: b.left, y: b.top, taille: b.width } : null, celebration })
+  }
+
+  // Code de la grille chargé dès l'ouverture du menu : la célébration n'attend
+  // pas son téléchargement.
+  useEffect(() => {
+    if (menu) import('./GrillePixels')
+  }, [menu])
+
+  // Fermeture du menu. Échec / Succès : les écritures sont déjà confirmées
+  // (sinon le menu reste ouvert avec son message d'erreur). Succès : la
+  // célébration part tout de suite, avec un pixel de plus calculé ici
+  // (l'entraînement en cours n'en avait pas encore) ; le rechargement de
+  // l'écran et de la barre se fait pendant l'animation, sans la relancer.
+  function menuFerme(suite: SuiteFermeture) {
+    setMenu(false)
+    if (suite === 'aucune') return
+    if (suite === 'succes') {
+      const a = pixelsAnneau + 1
+      setPixelsLocaux({ valeur: a, avant: donnees })
+      ouvrirGrille({ de: pixelsAnneau, a, titre })
+    }
+    recharger()
+  }
+
+  // « Envoyer une photo » : sélecteur de fichier ouvert pendant le clic.
+  function choisirPhoto() {
+    setMenu(false)
+    setErreurPhoto(null)
+    fichierRef.current?.click()
+  }
+
+  function photoChoisie(e: React.ChangeEvent<HTMLInputElement>) {
+    const fichier = e.target.files?.[0] ?? null
+    e.target.value = ''
+    if (!fichier) return
+    if (!fichier.type.startsWith('image/')) {
+      setErreurPhoto('Choisis une image.')
+      return
+    }
+    setPhoto(fichier)
+  }
 
   // Correction : pour un exercice en cours ou passé (en lecture, ouvert sur
   // la correction) ; jamais pour un exercice pas encore commencé.
@@ -132,19 +229,27 @@ export default function EcranExercice({
     )
   }
 
+  const enCours = !enLecture ? exercice?.entrainement ?? null : null
+
   return (
-    <div className="flex min-h-dvh flex-col bg-[#FAFAFA]">
+    // Mise en page « application » : hauteur de l'écran, rien ne déborde ;
+    // seule la zone de l'exercice défile, le champ reste en bas, hors d'elle.
+    <div ref={racineRef} className="flex h-dvh flex-col overflow-hidden bg-[#FAFAFA]">
       {/* En-tête : l'anneau en haut à droite (le ☰ de la barre latérale,
           quand il est affiché, est en surimpression à gauche). */}
       <header className="flex h-14 shrink-0 items-center justify-end px-3 pt-[env(safe-area-inset-top)]">
-        <AnneauPixels pixels={pixels} />
+        <AnneauPixels pixels={pixelsAnneau} boutonRef={anneauRef} onOuvrir={() => ouvrirGrille(null)} />
       </header>
 
-      <main className="mx-auto w-full max-w-[720px] flex-1 px-5 pb-8 grand:px-6">{contenu}</main>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <main className="mx-auto w-full max-w-[720px] px-5 pb-8 grand:px-6">{contenu}</main>
+      </div>
 
       {affiche && (
-        <div className="sticky bottom-0 z-10 bg-gradient-to-t from-[#FAFAFA] from-60% to-[#FAFAFA]/0 pt-6 pb-[max(16px,env(safe-area-inset-bottom))]">
-          <div className="mx-auto w-full max-w-[720px] px-5 grand:px-6">
+        <div className="relative z-10 shrink-0 pb-[max(16px,env(safe-area-inset-bottom))]">
+          {/* Fondu au-dessus du champ, sur le bas de la zone qui défile. */}
+          <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-full h-6 bg-gradient-to-t from-[#FAFAFA] to-[#FAFAFA]/0" />
+          <div className="relative mx-auto w-full max-w-[720px] px-5 grand:px-6">
             {enLecture ? (
               <ChampQuestion
                 exercice={affiche}
@@ -153,11 +258,51 @@ export default function EcranExercice({
                 placeholder={`Une autre question sur ${titre}…`}
               />
             ) : (
-              // + : menu de suivi (prompt 3) ou Suggestion (prompt 4) ; sans effet pour l'instant.
-              <ChampQuestion exercice={affiche} userId={userId} fil={fil} onPlus={() => {}} />
+              <>
+                {menu && enCours && (
+                  <div className="absolute bottom-full left-5 right-5 grand:left-6 grand:right-6">
+                    <MenuSuivi
+                      titre={titre}
+                      entrainementId={enCours.id}
+                      sessions={enCours.sessions}
+                      totalErreurs={enCours.erreurs}
+                      plusRef={plusRef}
+                      demandeFermeture={fermerMenu}
+                      onModifie={recharger}
+                      onPhoto={choisirPhoto}
+                      onFermer={menuFerme}
+                    />
+                  </div>
+                )}
+                {erreurPhoto && <p className="mb-2 text-xs text-danger">{erreurPhoto}</p>}
+                <ChampQuestion
+                  exercice={affiche}
+                  userId={userId}
+                  fil={fil}
+                  image={photo}
+                  onImage={setPhoto}
+                  plusRef={plusRef}
+                  // + : suivi de l'entraînement en cours ; exercice pas encore
+                  // commencé : Suggestion (prompt 4), sans effet pour l'instant.
+                  onPlus={enCours ? () => (menu ? fermerMenu.current() : setMenu(true)) : () => {}}
+                />
+              </>
             )}
+            <input ref={fichierRef} type="file" accept="image/*" onChange={photoChoisie} className="hidden" />
           </div>
         </div>
+      )}
+
+      {grille && (
+        <GrillePixels
+          pixels={pixelsAnneau}
+          origine={grille.origine}
+          celebration={grille.celebration}
+          objectif={objectif}
+          zoneRef={racineRef}
+          // « Exercice suivant » ouvrira Suggestion (prompt 4).
+          onFermee={() => setGrille(null)}
+        />
       )}
     </div>
   )

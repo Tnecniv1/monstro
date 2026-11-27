@@ -1,21 +1,10 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { getLevelInfo, TOTAL_MAX } from '@/lib/pixels'
-
-// Port exact du mulberry32 de BigPixel.tsx
-function mulberry32(a: number) {
-  return function () {
-    let t = (a += 0x6d2b79f5)
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
+import { getLevelInfo, ordreDesCases, TOTAL_MAX } from '@/lib/pixels'
 
 const DISPLAY_WIDTH = 280
 const GAP = 1
-const SEED = 1337
 
 interface Props {
   count: number
@@ -37,19 +26,8 @@ export default function PixelGrid({ count, pleineLargeur = false, fondTransparen
     [count],
   )
 
-  // Fisher-Yates seedé (même algo que BigPixel.tsx)
-  const shuffledPositions = useMemo(() => {
-    const rng = mulberry32(SEED)
-    const arr: [number, number][] = []
-    for (let r = 0; r < level.rows; r++)
-      for (let c = 0; c < level.cols; c++)
-        arr.push([r, c])
-    for (let i = arr.length - 1; i > 0; i--) {
-      const j = Math.floor(rng() * (i + 1))
-      ;[arr[i], arr[j]] = [arr[j], arr[i]]
-    }
-    return arr
-  }, [level.cols, level.rows])
+  // Fisher-Yates seedé (même algo que BigPixel.tsx, lib/pixels.ts)
+  const shuffledPositions = useMemo(() => ordreDesCases(level.cols, level.rows), [level.cols, level.rows])
 
   // Animation mount : révèle les pixels en ~1s via batches à 16ms
   const [revealed, setRevealed] = useState(0)

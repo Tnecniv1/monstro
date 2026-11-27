@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation'
 import { QRCodeSVG } from 'qrcode.react'
 import { createClient } from '@/lib/supabase/client'
 import { PUBLIC_PATHS, isVitrine } from '@/lib/access'
+import { voitNouvelEcranExercice } from '@/lib/featureFlags'
 
 const APP_STORE_URL = 'https://apps.apple.com/app/id6768066030'
 const DISMISS_KEY = 'monstro_app_banner_dismissed'
@@ -41,6 +42,7 @@ export default function AppDownloadBanner() {
   const pathname = usePathname() ?? '/'
   const [plateforme, setPlateforme] = useState<Plateforme | null>(null)
   const [connecte, setConnecte] = useState(false)
+  const [userId, setUserId] = useState<string | null>(null)
   const [ferme, setFerme] = useState(false)
 
   useEffect(() => {
@@ -56,11 +58,15 @@ export default function AppDownloadBanner() {
   useEffect(() => {
     const { data } = createClient().auth.onAuthStateChange((_event, session) => {
       setConnecte(session != null)
+      setUserId(session?.user.id ?? null)
     })
     return () => data.subscription.unsubscribe()
   }, [])
 
   if (!plateforme || !connecte || ferme || pageSansBandeau(pathname)) return null
+  // Nouvel écran Exercice (en test, lib/featureFlags.ts) : mise en page à la
+  // hauteur de l'écran, sans place pour le bandeau.
+  if (pathname === '/' && voitNouvelEcranExercice(userId)) return null
   // Safari iOS : bandeau natif d'Apple. Android : pas d'app.
   if (plateforme === 'ios-safari' || plateforme === 'android') return null
 

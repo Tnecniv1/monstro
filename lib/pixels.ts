@@ -30,6 +30,32 @@ export function getLevelInfo(count: number) {
   return { levelIdx, level, scoreInLevel, capacity, pixelsLit: scoreInLevel, totalCount: capped }
 }
 
+// Port exact du mulberry32 de BigPixel.tsx
+function mulberry32(a: number) {
+  return function () {
+    let t = (a += 0x6d2b79f5)
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+const SEED = 1337
+
+// Ordre d'allumage des cases d'une grille cols × rows : Fisher-Yates seedé
+// (même algo que BigPixel.tsx). Partagé par PixelGrid et la célébration de
+// l'écran Exercice, qui doit trouver la case du nouveau pixel.
+export function ordreDesCases(cols: number, rows: number): [number, number][] {
+  const rng = mulberry32(SEED)
+  const arr: [number, number][] = []
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) arr.push([r, c])
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1))
+    ;[arr[i], arr[j]] = [arr[j], arr[i]]
+  }
+  return arr
+}
+
 // Numéro du niveau (1 à 12) pour un nombre de pixels : légende de la carte parcours.
 export function niveauPixels(count: number) {
   return getLevelInfo(count).levelIdx + 1

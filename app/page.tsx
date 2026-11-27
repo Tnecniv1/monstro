@@ -17,8 +17,10 @@ import { joursRestants } from '@/lib/parcours/progression'
 import { evaluerParcours } from '@/lib/parcours/suggestion'
 import { voitNouvelEcranExercice } from '@/lib/featureFlags'
 import { redirect } from 'next/navigation'
-import EcranExercice from './components/exercice/EcranExercice'
 import { chargerEcranExercice } from './components/exercice/chargement'
+// Écran Exercice (en test) : code client chargé à la demande, seulement pour
+// les comptes qui le voient ; l'accueil des autres comptes garde son poids.
+import EcranExercice from './components/exercice/EcranExerciceDiffere'
 
 export const metadata: Metadata = {
   title: 'Monstro — Apprendre à raisonner.',
