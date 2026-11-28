@@ -16,7 +16,8 @@
 // - délai de grâce : rien dans les 3 jours qui suivent le début de l'abonnement ;
 // - au plus une alerte parents par période glissante de 7 jours pour un même élève ;
 // - pas d'alerte parents le samedi ni le dimanche (rapport du dimanche) : elle part le lundi ;
-// - jamais d'alerte ni de reprise vers l'élève lui-même s'il est son propre suiveur ;
+// - jamais d'alerte ni de reprise vers l'élève lui-même s'il est son propre suiveur (relation
+//   « moi », ou même numéro et même prénom : lib/relances/eleveLuiMeme.ts) ;
 // - l'élève peut couper ses propres rappels (profil) : ses parents restent prévenus.
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { chargerEligibiliteAgora } from '@/lib/agora/eligibilite'
@@ -353,7 +354,14 @@ async function traiterBienvenues(ctx: Contexte, profils: Profil[]) {
 
 // ─── 2. Vérification quotidienne des absences ────────────────────────────────────────────────
 
-type Suiveur = { id: string; nom: string; telephone: string | null; mode: string | null; actif: boolean }
+type Suiveur = {
+  id: string
+  nom: string
+  telephone: string | null
+  mode: string | null
+  relation: string | null
+  actif: boolean
+}
 
 async function verifierAbsences(ctx: Contexte, profils: Profil[], aujourdhui: string, absencesDepuis: string | null) {
   const { supabase } = ctx
@@ -377,7 +385,7 @@ async function verifierAbsences(ctx: Contexte, profils: Profil[], aujourdhui: st
     { data: abonnements, error: errAbos },
   ] = await Promise.all([
     supabase.from('parcours_eleve').select('user_id, parcours(nom)').in('user_id', ids),
-    supabase.from('referent_eleve').select('eleve_id, actif, referent(id, prenom, nom, telephone, mode)').in('eleve_id', ids),
+    supabase.from('referent_eleve').select('eleve_id, actif, referent(id, prenom, nom, telephone, mode, relation)').in('eleve_id', ids),
     supabase.from('abonnement').select('user_id, created_at').in('user_id', ids),
   ])
   if (errParcours) throw new Error(`parcours illisibles : ${errParcours.message}`)
@@ -401,11 +409,18 @@ async function verifierAbsences(ctx: Contexte, profils: Profil[], aujourdhui: st
   const suiveursDe = new Map<string, Suiveur[]>()
   for (const l of (liens ?? []) as { eleve_id: string; actif: boolean | null; referent: unknown }[]) {
     const r = (Array.isArray(l.referent) ? l.referent[0] : l.referent) as
-      | { id: string; prenom: string | null; nom: string | null; telephone: string | null; mode: string | null }
+      | {
+          id: string
+          prenom: string | null
+          nom: string | null
+          telephone: string | null
+          mode: string | null
+          relation: string | null
+        }
       | null
     if (!r) continue
     const nom = [r.prenom, r.nom].filter(Boolean).join(' ') || r.id.slice(0, 8)
-    const s: Suiveur = { id: r.id, nom, telephone: r.telephone, mode: r.mode, actif: l.actif === true }
+    const s: Suiveur = { id: r.id, nom, telephone: r.telephone, mode: r.mode, relation: r.relation, actif: l.actif === true }
     suiveursDe.set(l.eleve_id, [...(suiveursDe.get(l.eleve_id) ?? []), s])
   }
 
