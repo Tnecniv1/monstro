@@ -1,11 +1,13 @@
 import Link from 'next/link'
 import { requireAdmin } from '@/lib/admin/requireAdmin'
 import VueMessages from './VueMessages'
+import VuePosition from './VuePosition'
 import VueSituation from './VueSituation'
 
 // Suivi (admin) : en-tête « MONSTRO » et bascule Messages | Situation |
 // Position ; la vue vient de l'adresse (?vue=, Messages par défaut).
-// Situation : régularité des élèves (VueSituation). Position : à venir.
+// Situation : régularité des élèves (VueSituation). Position : avancée dans
+// les 7 premières étapes (VuePosition).
 
 type Vue = 'messages' | 'situation' | 'position'
 
@@ -50,7 +52,7 @@ export default async function SuiviPage({ searchParams }: { searchParams: { vue?
         ) : vue === 'situation' ? (
           <VueSituation />
         ) : (
-          <div className="flex h-full items-center justify-center text-[15px] font-semibold text-[#5B5D6E]">À venir</div>
+          <VuePosition />
         )}
       </main>
     </div>

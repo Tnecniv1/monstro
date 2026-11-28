@@ -210,3 +210,182 @@ export async function chargerSituationAction(): Promise<Situation> {
   eleves.sort((a, b) => b.score - a.score || (b.derniere ?? '').localeCompare(a.derniere ?? '') || a.nom.localeCompare(b.nom, 'fr'))
   return { jours, eleves, erreur: null }
 }
+
+// ---------------------------------------------------------------------------
+// Vue Position : avancée des élèves dans les 7 premières étapes (rôle
+// etudiant, parcours_legacy non vrai, hors comptes fake, tous plans).
+// Chaque étape est évaluée seule ; date de franchissement :
+// 1. Objectif : parcours_eleve.created_at (la plus ancienne) ;
+// 2. QCM de positionnement : parcours_eleve.positionnement_at ;
+// 3. Référent : user_profile.agora_valide_at, sinon création du plus ancien
+//    référent lié (anciens élèves, passés avant l'étape Agora), hors relation
+//    'moi' (l'élève lui-même, ajouté automatiquement) ;
+// 4. Script #1 : user_profile.script1_ouvert_at ;
+// 5. 1er entraînement : min(entrainement.date_creation) ;
+// 6. 1re session : min(session.date) ;
+// 7. 1er entraînement validé : min(entrainement.termine_at), quel que soit
+//    le résultat (succès, échec ou corrigé).
+// Affichés : étape 7 non franchie, ou franchie il y a 7 jours ou moins.
+// Tables lues en entier (droits admin) puis filtrées ici : pas de liste
+// d'identifiants dans l'adresse des requêtes.
+
+const ETAPES = 7
+const JOURS_TERMINE_VISIBLE = 7
+
+export type ElevePosition = {
+  id: string
+  nom: string
+  plan: string
+  inscritLe: string
+  // 7 dates de franchissement (ISO, ou AAAA-MM-JJ pour la session) ; null : non faite
+  etapes: (string | null)[]
+  // Jours depuis la plus récente date de franchissement (ou l'inscription)
+  bloqueDepuis: number
+  termine: boolean
+}
+
+// Taux de passage : population = mêmes filtres que la vue, sans celui de
+// l'étape 7 ancienne, tous les inscrits depuis le début. franchis[i] :
+// élèves ayant franchi l'étape i.
+export type TauxPassage = { inscrits: number; franchis: number[] }
+
+export type Position = { eleves: ElevePosition[]; taux: TauxPassage; erreur: string | null }
+
+// Lecture complète par pages de 1 000.
+async function toutLire<T>(
+  lire: (de: number, a: number) => PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>,
+): Promise<T[]> {
+  const lignes: T[] = []
+  for (let de = 0; ; de += PAGE) {
+    const { data, error } = await lire(de, de + PAGE - 1)
+    if (error) throw new Error(error.message)
+    lignes.push(...((data ?? []) as T[]))
+    if ((data?.length ?? 0) < PAGE) return lignes
+  }
+}
+
+// Jour civil à Paris d'un horodatage (une date seule est déjà un jour).
+function jourDe(valeur: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(valeur)) return valeur
+  return new Date(valeur).toLocaleDateString('fr-CA', { timeZone: FUSEAU })
+}
+
+function joursEntre(debut: string, fin: string): number {
+  return Math.round((Date.parse(`${fin}T00:00:00Z`) - Date.parse(`${debut}T00:00:00Z`)) / 86_400_000)
+}
+
+// Plus petite valeur (même format : comparaison de chaînes ISO).
+function plusTot(a: string | null | undefined, b: string | null | undefined): string | null {
+  if (!a) return b ?? null
+  if (!b) return a
+  return a < b ? a : b
+}
+
+type ProfilPosition = {
+  id: string
+  prenom: string | null
+  nom: string | null
+  pseudo: string | null
+  plan: string | null
+  created_at: string | null
+  agora_valide_at: string | null
+  script1_ouvert_at: string | null
+}
+
+export async function chargerPositionAction(): Promise<Position> {
+  await requireAdmin()
+  const supabase = createClient()
+  const aujourdhui = jourParis()
+  const taux: TauxPassage = { inscrits: 0, franchis: Array(ETAPES).fill(0) }
+
+  try {
+    const [profils, fakesRes, parcours, entrainements, sessions, liens] = await Promise.all([
+      toutLire<ProfilPosition>((de, a) =>
+        supabase
+          .from('user_profile')
+          .select('id, prenom, nom, pseudo, plan, created_at, agora_valide_at, script1_ouvert_at')
+          .eq('role', 'etudiant')
+          .or('parcours_legacy.is.null,parcours_legacy.eq.false')
+          .order('id')
+          .range(de, a),
+      ),
+      supabase.rpc('get_fake_user_ids'),
+      toutLire<{ user_id: string; created_at: string | null; positionnement_at: string | null }>((de, a) =>
+        supabase.from('parcours_eleve').select('user_id, created_at, positionnement_at').order('user_id').range(de, a),
+      ),
+      toutLire<{ user_id: string; date_creation: string | null; termine_at: string | null }>((de, a) =>
+        supabase.from('entrainement').select('user_id, date_creation, termine_at').order('id').range(de, a),
+      ),
+      toutLire<{ date: string; entrainement: { user_id: string } | null }>((de, a) =>
+        supabase.from('session').select('date, entrainement!inner(user_id)').order('id').range(de, a),
+      ),
+      toutLire<{ eleve_id: string; referent: { created_at: string | null; relation: string | null } | null }>((de, a) =>
+        supabase.from('referent_eleve').select('eleve_id, referent ( created_at, relation )').order('id').range(de, a),
+      ),
+    ])
+    if (fakesRes.error) throw new Error(fakesRes.error.message)
+    const fakes = new Set(((fakesRes.data ?? []) as { user_id: string }[]).map((f) => f.user_id))
+
+    const objectif = new Map<string, string | null>()
+    const qcm = new Map<string, string | null>()
+    for (const p of parcours) {
+      objectif.set(p.user_id, plusTot(objectif.get(p.user_id), p.created_at))
+      qcm.set(p.user_id, plusTot(qcm.get(p.user_id), p.positionnement_at))
+    }
+    const referent = new Map<string, string | null>()
+    for (const l of liens) {
+      if (!l.referent || l.referent.relation === 'moi') continue
+      referent.set(l.eleve_id, plusTot(referent.get(l.eleve_id), l.referent.created_at))
+    }
+    const premierEnt = new Map<string, string | null>()
+    const premierTermine = new Map<string, string | null>()
+    for (const e of entrainements) {
+      premierEnt.set(e.user_id, plusTot(premierEnt.get(e.user_id), e.date_creation))
+      premierTermine.set(e.user_id, plusTot(premierTermine.get(e.user_id), e.termine_at))
+    }
+    const premiereSession = new Map<string, string | null>()
+    for (const s of sessions) {
+      const id = s.entrainement?.user_id
+      if (id) premiereSession.set(id, plusTot(premiereSession.get(id), s.date))
+    }
+
+    const eleves: ElevePosition[] = []
+    for (const p of profils) {
+      if (fakes.has(p.id)) continue
+      const etapes = [
+        objectif.get(p.id) ?? null,
+        qcm.get(p.id) ?? null,
+        p.agora_valide_at ?? referent.get(p.id) ?? null,
+        p.script1_ouvert_at,
+        premierEnt.get(p.id) ?? null,
+        premiereSession.get(p.id) ?? null,
+        premierTermine.get(p.id) ?? null,
+      ]
+      // Taux de passage : avant le filtre de l'étape 7 (population entière).
+      taux.inscrits++
+      etapes.forEach((d, i) => {
+        if (d) taux.franchis[i]++
+      })
+      const fin = etapes[ETAPES - 1]
+      if (fin && joursEntre(jourDe(fin), aujourdhui) > JOURS_TERMINE_VISIBLE) continue
+      const jours = etapes.filter((d): d is string => !!d).map(jourDe)
+      const reference = jours.length ? jours.sort().pop()! : p.created_at ? jourDe(p.created_at) : aujourdhui
+      const prenom = p.prenom?.trim()
+      const nom = p.nom?.trim()
+      eleves.push({
+        id: p.id,
+        nom: prenom ? (nom ? `${prenom} ${nom[0].toUpperCase()}.` : prenom) : p.pseudo?.trim() || 'Élève',
+        plan: p.plan ?? 'gratuit',
+        inscritLe: p.created_at ?? '',
+        etapes,
+        bloqueDepuis: Math.max(0, joursEntre(reference, aujourdhui)),
+        termine: !!fin,
+      })
+    }
+    // Inscription la plus récente en haut.
+    eleves.sort((a, b) => b.inscritLe.localeCompare(a.inscritLe))
+    return { eleves, taux, erreur: null }
+  } catch (e) {
+    return { eleves: [], taux, erreur: (e as Error).message }
+  }
+}
