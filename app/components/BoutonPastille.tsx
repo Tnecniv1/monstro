@@ -1,23 +1,29 @@
 import Link from 'next/link'
 
-// Lien-bouton entre /suivi et /forum (« Forum », « Suivi ») : blanc, bordure
-// #ECECEF, rayon 10 px, avec une pastille violette en haut à droite (rien à 0).
+// Bouton de l'en-tête partagé (EnTeteSuivi) : « Suivi », « Forum », « Data ».
+// Blanc, bordure #ECECEF, rayon 10 px ; actif (page courante) : fond #F3EEFD,
+// texte #6D28D9. Pastille violette en haut à droite (rien à 0 ou sans count).
 export default function BoutonPastille({
   href,
   libelle,
-  count,
-  sensPastille,
+  count = 0,
+  sensPastille = '',
+  actif = false,
 }: {
   href: string
   libelle: string
-  count: number
+  count?: number
   // Lu par les lecteurs d'écran après le nombre (« sans réponse », « non lus »).
-  sensPastille: string
+  sensPastille?: string
+  actif?: boolean
 }) {
   return (
     <Link
       href={href}
-      className="relative inline-flex shrink-0 items-center rounded-[10px] border border-[#ECECEF] bg-white px-[14px] py-1.5 text-sm font-bold text-[#1E2233] transition-colors hover:bg-[#FAFAFA]"
+      aria-current={actif ? 'page' : undefined}
+      className={`relative inline-flex shrink-0 items-center rounded-[10px] border border-[#ECECEF] px-[14px] py-1.5 text-sm font-bold transition-colors ${
+        actif ? 'bg-[#F3EEFD] text-[#6D28D9]' : 'bg-white text-[#1E2233] hover:bg-[#FAFAFA]'
+      }`}
     >
       {libelle}
       {count > 0 && (

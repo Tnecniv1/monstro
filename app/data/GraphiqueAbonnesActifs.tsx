@@ -12,6 +12,10 @@ import {
   ResponsiveContainer,
 } from 'recharts'
 
+// Graphique de /data (ancien onglet « Global » de /admin) : part des abonnés
+// actifs par jour sur 180 jours (get_ratio_acces_par_jour, réservée aux
+// admins) et moyenne mobile 7 jours.
+
 // Ligne de get_ratio_acces_par_jour : ratios entre 0 et 1, null sans photo.
 interface RatioRow {
   jour: string
@@ -77,7 +81,7 @@ function CustomTooltip({ active, payload, label }: CustomTooltipProps) {
   )
 }
 
-export default function GlobalView() {
+export default function GraphiqueAbonnesActifs() {
   const supabase = createClient()
   const [data, setData] = useState<RatioRow[]>([])
   const [loading, setLoading] = useState(true)
@@ -99,12 +103,9 @@ export default function GlobalView() {
   const formatted = versGraphique(data)
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold text-[#1a1a1a]">Vue Global — part des abonnés actifs par jour</h2>
-      </div>
-
-      <div className="rounded-2xl bg-white p-6 shadow-sm border border-gray-100">
+    <section className="rounded-[14px] border border-[#ECECEF] bg-white p-6">
+      <h2 className="mb-4 text-base font-bold text-[#1E2233]">Part des abonnés actifs par jour</h2>
+      <div>
         {loading ? (
           <div className="flex h-64 items-center justify-center text-gray-400 text-sm">Chargement…</div>
         ) : formatted.length === 0 ? (
@@ -152,6 +153,6 @@ export default function GlobalView() {
           </ResponsiveContainer>
         )}
       </div>
-    </div>
+    </section>
   )
 }
