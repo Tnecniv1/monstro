@@ -3,6 +3,8 @@
 import { useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { formaterTelephone, normaliserTelephone } from '@/lib/telephone'
+import { RELATION_LABELS, RELATION_OPTIONS, type Relation } from '@/lib/agora/suiveur'
+import ChampsSuiveur from './ChampsSuiveur'
 
 export interface PersonalReferent {
   linkId: string   // referent_eleve.id
@@ -18,46 +20,6 @@ interface Props {
   initial: PersonalReferent[]
   /** Profil de l'élève, pour pré-remplir le suiveur « Moi » */
   profil: { prenom: string; nom: string; telephone: string }
-}
-
-type Relation =
-  | 'moi'
-  | 'pere'
-  | 'mere'
-  | 'frere'
-  | 'soeur'
-  | 'parrain'
-  | 'marraine'
-  | 'ami'
-  | 'oncle'
-  | 'tante'
-  | 'coach_sport'
-
-const RELATION_OPTIONS: { value: Relation; label: string }[] = [
-  { value: 'moi', label: 'Moi' }, // l'élève reçoit lui-même son rapport hebdomadaire
-  { value: 'pere', label: 'Père' },
-  { value: 'mere', label: 'Mère' },
-  { value: 'frere', label: 'Frère' },
-  { value: 'soeur', label: 'Sœur' },
-  { value: 'parrain', label: 'Parrain' },
-  { value: 'marraine', label: 'Marraine' },
-  { value: 'ami', label: 'Ami' },
-  { value: 'oncle', label: 'Oncle' },
-  { value: 'tante', label: 'Tante' },
-  { value: 'coach_sport', label: 'Coach de sport' },
-]
-
-// Anciennes valeurs encore présentes en base (formulaire pré-refonte) — gardées
-// uniquement pour l'affichage, retirées du <select> pour les nouveaux ajouts.
-const RELATION_LABELS_LEGACY: Record<string, string> = {
-  parent: 'Parent',
-  prof: 'Professeur',
-  autre: 'Autre',
-}
-
-const RELATION_LABELS: Record<string, string> = {
-  ...RELATION_LABELS_LEGACY,
-  ...Object.fromEntries(RELATION_OPTIONS.map((o) => [o.value, o.label])),
 }
 
 function referentLabel(r: PersonalReferent): string {
@@ -242,99 +204,25 @@ export default function AgoraPersonalView({ eleveId, initial, profil }: Props) {
             borderRadius: 12,
           }}
         >
-          <div style={{ display: 'flex', gap: 10 }}>
-            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <label style={{ fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                Prénom
-              </label>
-              <input
-                type="text"
-                value={prenom}
-                onChange={(e) => setPrenom(e.target.value)}
-                placeholder="Jean"
-                style={{
-                  fontSize: 14,
-                  color: '#111827',
-                  background: '#fff',
-                  border: '1px solid #d1d5db',
-                  borderRadius: 8,
-                  padding: '8px 12px',
-                  outline: 'none',
-                }}
-              />
-            </div>
-            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <label style={{ fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                Nom
-              </label>
-              <input
-                type="text"
-                value={nom}
-                onChange={(e) => setNom(e.target.value)}
-                placeholder="Dupont"
-                style={{
-                  fontSize: 14,
-                  color: '#111827',
-                  background: '#fff',
-                  border: '1px solid #d1d5db',
-                  borderRadius: 8,
-                  padding: '8px 12px',
-                  outline: 'none',
-                }}
-              />
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <label style={{ fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-              Relation
-            </label>
-            <select
-              value={relation}
-              onChange={(e) => changerRelation(e.target.value as Relation)}
-              style={{
-                fontSize: 14,
-                color: '#111827',
-                background: '#fff',
-                border: '1px solid #d1d5db',
-                borderRadius: 8,
-                padding: '8px 12px',
-                outline: 'none',
-              }}
-            >
-              {RELATION_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>{o.label}</option>
-              ))}
-            </select>
-          </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <label style={{ fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-              Téléphone (numéro français)
-            </label>
-            <input
-              type="tel"
-              value={telephone}
-              onChange={(e) => setTelephone(e.target.value)}
-              placeholder="06 12 34 56 78"
-              style={{
-                fontSize: 14,
-                color: '#111827',
-                background: '#fff',
-                border: '1px solid #d1d5db',
-                borderRadius: 8,
-                padding: '8px 12px',
-                outline: 'none',
-              }}
-            />
-            {relation === 'moi' && (
-              <p style={{ fontSize: 12, color: '#9ca3af', margin: 0 }}>
-                {profil.telephone
-                  ? 'Numéro de ton compte pré-rempli : modifie-le si besoin.'
-                  : 'Aucun numéro enregistré sur ton compte : saisis-le ici.'}
-              </p>
-            )}
-          </div>
+          <ChampsSuiveur
+            valeur={{ prenom, nom, relation, telephone }}
+            onChange={(m) => {
+              if (m.prenom !== undefined) setPrenom(m.prenom)
+              if (m.nom !== undefined) setNom(m.nom)
+              if (m.relation) changerRelation(m.relation)
+              if (m.telephone !== undefined) setTelephone(m.telephone)
+            }}
+            options={RELATION_OPTIONS}
+            aideTelephone={
+              relation === 'moi' && (
+                <p style={{ fontSize: 12, color: '#9ca3af', margin: 0 }}>
+                  {profil.telephone
+                    ? 'Numéro de ton compte pré-rempli : modifie-le si besoin.'
+                    : 'Aucun numéro enregistré sur ton compte : saisis-le ici.'}
+                </p>
+              )
+            }
+          />
 
           {error && (
             <p style={{ fontSize: 12, color: '#dc2626', margin: 0 }}>{error}</p>

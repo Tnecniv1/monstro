@@ -4,7 +4,12 @@ import { createClient } from '@/lib/supabase/server'
 import { etapeOnboarding, premiereAssignation } from '@/lib/onboarding'
 import { rattacherQuestionsParSet } from '@/lib/parcours/positionnement'
 import type { ForumScriptEtape } from '../forum/types'
-import OnboardingClient, { type DonneesOnboarding, type EtapeBienvenue, type QuestionBienvenue } from './OnboardingClient'
+import OnboardingClient, {
+  type DonneesOnboarding,
+  type EtapeBienvenue,
+  type QuestionBienvenue,
+  type SuiveurAgora,
+} from './OnboardingClient'
 
 export const metadata: Metadata = { title: 'Bienvenue · Monstro' }
 export const dynamic = 'force-dynamic'
@@ -44,7 +49,7 @@ export default async function BienvenuePage() {
 
   const { data: profile, error: errProfil } = await supabase
     .from('user_profile')
-    .select('role, plan, script1_ouvert_at, parcours_eleve ( parcours_id, positionnement_at )')
+    .select('role, plan, script1_ouvert_at, agora_valide_at, parcours_eleve ( parcours_id, positionnement_at )')
     .eq('id', user.id)
     .single()
   if (errProfil || !profile) {
@@ -59,17 +64,25 @@ export default async function BienvenuePage() {
     role: profile.role,
     plan: profile.plan,
     script1OuvertAt: profile.script1_ouvert_at,
+    agoraValideAt: profile.agora_valide_at,
     assignation,
   })
   if (!etape) redirect('/')
 
-  return <OnboardingClient key={etape} userId={user.id} donnees={await charger(supabase, etape, assignation?.parcours_id ?? null)} />
+  return (
+    <OnboardingClient
+      key={etape}
+      userId={user.id}
+      donnees={await charger(supabase, etape, assignation?.parcours_id ?? null, user.id)}
+    />
+  )
 }
 
 async function charger(
   supabase: ReturnType<typeof createClient>,
-  etape: 'objectif' | 'positionnement' | 'introduction',
-  parcoursId: string | null
+  etape: 'objectif' | 'positionnement' | 'agora' | 'introduction',
+  parcoursId: string | null,
+  userId: string
 ): Promise<DonneesOnboarding> {
   if (etape === 'objectif') {
     const { data, error } = await supabase
@@ -132,6 +145,8 @@ async function charger(
     return { etape: 'positionnement', parcoursId: parcoursId!, etapes, questions }
   }
 
+  if (etape === 'agora') return chargerAgora(supabase, userId)
+
   const { data: script, error } = await supabase
     .from('forum_scripts')
     .select('titre, citation, etapes, video_url')
@@ -152,4 +167,35 @@ async function charger(
         }
       : null,
   }
+}
+
+// Étape « Ton Agora » : numéro de l'élève (pré-rempli) et ses suiveurs actifs.
+async function chargerAgora(supabase: ReturnType<typeof createClient>, userId: string): Promise<DonneesOnboarding> {
+  const [{ data: profil, error: errProfil }, { data: liens, error: errLiens }] = await Promise.all([
+    supabase.from('user_profile').select('telephone').eq('id', userId).single(),
+    supabase
+      .from('referent_eleve')
+      .select('id, referent(prenom, nom, relation, telephone)')
+      .eq('eleve_id', userId)
+      .eq('actif', true),
+  ])
+  if (errProfil || errLiens) {
+    console.error('[bienvenue] agora', errProfil ?? errLiens)
+    return { etape: 'agora', erreur: 'Impossible de charger ton Agora.' }
+  }
+  const suiveurs: SuiveurAgora[] = []
+  for (const l of (liens ?? []) as { id: string; referent: unknown }[]) {
+    const r = (Array.isArray(l.referent) ? l.referent[0] : l.referent) as
+      | { prenom: string | null; nom: string | null; relation: string | null; telephone: string | null }
+      | null
+    if (!r) continue
+    suiveurs.push({
+      lienId: l.id,
+      prenom: r.prenom ?? '',
+      nom: r.nom ?? '',
+      relation: r.relation ?? '',
+      telephone: r.telephone ?? '',
+    })
+  }
+  return { etape: 'agora', telephone: (profil?.telephone as string | null) ?? null, suiveurs }
 }

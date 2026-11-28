@@ -10,7 +10,18 @@ import QcmTexte from '../components/QcmTexte'
 import MathText from '../components/MathText'
 import VideoScript from '../components/VideoScript'
 import StationsParcours, { type Station } from '../components/accueil/StationsParcours'
-import { markScript1Ouvert } from '../onboarding/profileWrites'
+import { markAgoraValide, markScript1Ouvert } from '../onboarding/profileWrites'
+import ChampsSuiveur from '../agora/ChampsSuiveur'
+import { formaterTelephone, normaliserTelephone } from '@/lib/telephone'
+import {
+  RELATION_LABELS,
+  RELATION_OPTIONS_PERSONNE,
+  SUIVEUR_VIDE,
+  memeNumero,
+  verifierPersonne,
+  type SuiveurSaisi,
+  type Verification,
+} from '@/lib/agora/suiveur'
 import type { ForumScriptEtape } from '../forum/types'
 
 export type EtapeBienvenue = { id: string; ordre: number; type: 'feuille' | 'examen'; titre: string }
@@ -34,15 +45,21 @@ export type DonneesOnboarding =
   | { etape: 'objectif'; parcours: { id: string; nom: string; description: string | null }[] }
   | { etape: 'positionnement'; erreur: string }
   | { etape: 'positionnement'; parcoursId: string; etapes: EtapeBienvenue[]; questions: QuestionBienvenue[] }
+  | { etape: 'agora'; erreur: string }
+  | { etape: 'agora'; telephone: string | null; suiveurs: SuiveurAgora[] }
   | { etape: 'introduction'; erreur: string }
   | {
       etape: 'introduction'
       script: { titre: string; citation: string | null; videoUrl: string | null; etapes: ForumScriptEtape[] } | null
     }
 
+// Suiveur actif de l'élève (referent_eleve + referent), relu à l'étape Agora.
+export type SuiveurAgora = { lienId: string; prenom: string; nom: string; relation: string; telephone: string }
+
 const LIBELLES: Record<EtapeOnboarding, string> = {
   objectif: 'Objectif',
   positionnement: 'Positionnement',
+  agora: 'Agora',
   introduction: 'Introduction',
 }
 
@@ -52,7 +69,7 @@ const btnAction =
   'h-14 w-full rounded-2xl bg-accent text-sm font-bold uppercase tracking-wider text-white transition-opacity hover:opacity-90 disabled:opacity-40'
 
 // Onboarding plein écran (sans barre d'onglets) : barre de progression en
-// 3 segments, contenu, gros bouton d'action en bas. Largeur max 420 px.
+// 4 segments, contenu, gros bouton d'action en bas. Largeur max 420 px.
 export default function OnboardingClient({ userId, donnees }: { userId: string; donnees: DonneesOnboarding }) {
   const router = useRouter()
   return (
@@ -70,6 +87,8 @@ export default function OnboardingClient({ userId, donnees }: { userId: string; 
             etapes={donnees.etapes}
             questions={donnees.questions}
           />
+        ) : donnees.etape === 'agora' ? (
+          <EtapeAgora userId={userId} telephone={donnees.telephone} suiveurs={donnees.suiveurs} />
         ) : (
           <EtapeIntroduction userId={userId} script={donnees.script} />
         )}
@@ -608,7 +627,198 @@ function ResultatPositionnement({
   )
 }
 
-// ─── Étape 3 : Introduction ────────────────────────────────────────────────
+// ─── Étape 3 : Ton Agora ───────────────────────────────────────────────────
+// Numéro WhatsApp de l'élève (son référent « moi », via assurer_referent_moi)
+// et au moins une autre personne (ajouter_suiveur). Rien n'est écrit avant
+// « Continuer » ; une personne déjà liée (9 derniers chiffres) n'est pas
+// ajoutée une seconde fois : après une erreur, « Continuer » reprend sans
+// doublon. Toute erreur s'affiche.
+
+// Numéro de l'élève : rien à dire tant qu'il a moins de 10 chiffres.
+function verifierNumeroEleve(saisie: string): Verification {
+  if (!saisie.trim()) return { etat: 'vide' }
+  if (saisie.replace(/\D/g, '').length < 10) return { etat: 'incomplet' }
+  const tel = normaliserTelephone(saisie)
+  return tel.ok ? { etat: 'ok', numero: tel.numero } : { etat: 'erreur', message: tel.erreur }
+}
+
+function EtapeAgora({
+  userId,
+  telephone,
+  suiveurs,
+}: {
+  userId: string
+  telephone: string | null
+  suiveurs: SuiveurAgora[]
+}) {
+  const router = useRouter()
+  const [telEleve, setTelEleve] = useState(() => formaterTelephone(telephone))
+  // Une première fiche vide, sauf si l'élève a déjà une autre personne.
+  const [personnes, setPersonnes] = useState<{ cle: number; valeur: SuiveurSaisi }[]>(() =>
+    suiveurs.some((r) => r.relation !== 'moi' && !memeNumero(r.telephone, telephone))
+      ? []
+      : [{ cle: 0, valeur: SUIVEUR_VIDE }],
+  )
+  const prochaineCle = useRef(1)
+  const [enCours, setEnCours] = useState(false)
+  const [erreur, setErreur] = useState<string | null>(null)
+
+  const eleve = verifierNumeroEleve(telEleve)
+  const numeroEleve = eleve.etat === 'ok' ? eleve.numero : null
+  // Personnes déjà liées, hors l'élève lui-même (« moi », ou son numéro).
+  const deja = suiveurs.filter((r) => r.relation !== 'moi' && !memeNumero(r.telephone, numeroEleve ?? telephone))
+  // Chaque fiche est comparée aux personnes déjà liées et aux fiches précédentes.
+  const verifications: Verification[] = []
+  const numerosVus = deja.map((r) => r.telephone)
+  for (const p of personnes) {
+    const v = verifierPersonne(p.valeur, { telEleve: numeroEleve ?? telephone, autres: [...numerosVus] })
+    verifications.push(v)
+    if (v.etat === 'ok') numerosVus.push(v.numero)
+  }
+  const aAjouter: (SuiveurSaisi & { numero: string })[] = []
+  personnes.forEach((p, i) => {
+    const v = verifications[i]
+    if (v.etat === 'ok') aAjouter.push({ ...p.valeur, numero: v.numero })
+  })
+  const bloquee = verifications.some((v) => v.etat === 'erreur' || v.etat === 'incomplet')
+  const pret = numeroEleve !== null && !bloquee && deja.length + aAjouter.length >= 1
+
+  function modifier(cle: number, modif: Partial<SuiveurSaisi>) {
+    setPersonnes((l) => l.map((p) => (p.cle === cle ? { ...p, valeur: { ...p.valeur, ...modif } } : p)))
+  }
+  function ajouterPersonne() {
+    const cle = prochaineCle.current++
+    setPersonnes((l) => [...l, { cle, valeur: SUIVEUR_VIDE }])
+  }
+  function retirerPersonne(cle: number) {
+    setPersonnes((l) => l.filter((p) => p.cle !== cle))
+  }
+
+  async function continuer() {
+    if (!pret || !numeroEleve) return
+    const supabase = createClient()
+    setEnCours(true)
+    setErreur(null)
+    const echec = (message: string) => {
+      setErreur(message)
+      setEnCours(false)
+    }
+
+    // 1. Référent « moi » : créé ou mis à jour, numéro recopié dans le profil.
+    const { error: errMoi } = await supabase.rpc('assurer_referent_moi', { p_telephone: numeroEleve })
+    if (errMoi) return echec(`Ton numéro n’a pas pu être enregistré : ${errMoi.message}`)
+
+    // 2. Personnes : liens actifs relus, pour ne jamais ajouter deux fois.
+    const { data: liens, error: errLiens } = await supabase
+      .from('referent_eleve')
+      .select('referent(telephone)')
+      .eq('eleve_id', userId)
+      .eq('actif', true)
+    if (errLiens) return echec(`Impossible de vérifier tes suiveurs : ${errLiens.message}`)
+    const lies = ((liens ?? []) as { referent: unknown }[]).map((l) => {
+      const ref = (Array.isArray(l.referent) ? l.referent[0] : l.referent) as { telephone: string | null } | null
+      return ref?.telephone ?? ''
+    })
+    for (const p of aAjouter) {
+      if (lies.some((t) => memeNumero(t, p.numero))) continue
+      const { error } = await supabase.rpc('ajouter_suiveur', {
+        p_prenom: p.prenom.trim(),
+        p_nom: p.nom.trim(),
+        p_relation: p.relation,
+        p_telephone: p.numero,
+      })
+      if (error) return echec(`${p.prenom.trim()} ${p.nom.trim()} n’a pas pu être ajouté(e) : ${error.message}`)
+      lies.push(p.numero)
+    }
+
+    // 3. Étape faite, puis Script #1 (la page relit l'état).
+    const r = await markAgoraValide(userId)
+    if (!r.ok) return echec(ERREUR_ECRITURE)
+    router.refresh()
+  }
+
+  return (
+    <Ecran
+      pied={
+        <>
+          <MessageErreur message={erreur} />
+          {!pret && !enCours && (
+            <p className="text-center text-xs text-text-muted">Ajoute ton numéro et au moins une personne pour continuer.</p>
+          )}
+          <button type="button" onClick={continuer} disabled={!pret || enCours} className={btnAction}>
+            {enCours ? 'Enregistrement…' : erreur ? 'Réessayer' : 'Continuer'}
+          </button>
+        </>
+      }
+    >
+      <Titre titre="Ton Agora" sousTitre="Les personnes qui te soutiennent reçoivent chaque dimanche un résumé de ton travail." />
+
+      <section className="space-y-2 rounded-2xl border border-border bg-surface p-4">
+        <p className="text-sm font-bold text-text-primary">Toi</p>
+        <label className="block space-y-1">
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+            Ton numéro WhatsApp (le tien, pas celui d’un parent)
+          </span>
+          <input
+            type="tel"
+            value={telEleve}
+            onChange={(e) => setTelEleve(e.target.value)}
+            placeholder="06 12 34 56 78"
+            autoComplete="tel"
+            className="h-11 w-full rounded-xl border border-border bg-surface px-3 text-sm text-text-primary outline-none focus:border-accent"
+          />
+        </label>
+        {eleve.etat === 'erreur' && <p className="text-sm text-danger">{eleve.message}</p>}
+      </section>
+
+      <section className="space-y-3">
+        <p className="text-sm font-bold text-text-primary">Ajoute au moins une personne</p>
+        {deja.map((r) => (
+          <div key={r.lienId} className="rounded-2xl border border-border bg-surface px-4 py-3">
+            <p className="text-sm font-semibold text-text-primary">{[r.prenom, r.nom].filter(Boolean).join(' ') || '—'}</p>
+            <p className="text-xs text-text-muted">
+              {RELATION_LABELS[r.relation] ?? r.relation} · {formaterTelephone(r.telephone)} · déjà ajouté(e)
+            </p>
+          </div>
+        ))}
+        {personnes.map((p, i) => {
+          const v = verifications[i]
+          return (
+            <div key={p.cle} className="space-y-3 rounded-2xl border border-border bg-surface p-4">
+              {(personnes.length > 1 || deja.length > 0) && (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => retirerPersonne(p.cle)}
+                    className="text-xs text-text-muted hover:text-text-secondary"
+                  >
+                    Retirer
+                  </button>
+                </div>
+              )}
+              <ChampsSuiveur
+                apparence="onboarding"
+                valeur={p.valeur}
+                onChange={(m) => modifier(p.cle, m)}
+                options={RELATION_OPTIONS_PERSONNE}
+                erreur={v.etat === 'erreur' ? v.message : null}
+              />
+            </div>
+          )
+        })}
+        <button
+          type="button"
+          onClick={ajouterPersonne}
+          className="h-11 w-full rounded-2xl border border-dashed border-border bg-surface text-sm font-semibold text-text-secondary"
+        >
+          + Ajouter une autre personne
+        </button>
+      </section>
+    </Ecran>
+  )
+}
+
+// ─── Étape 4 : Introduction ────────────────────────────────────────────────
 
 function EtapeIntroduction({
   userId,

@@ -1,4 +1,4 @@
-// Onboarding en 3 étapes (/bienvenue) : Objectif → Positionnement →
+// Onboarding en 4 étapes (/bienvenue) : Objectif → Positionnement → Agora →
 // Introduction. Pur TypeScript, sans import : utilisable dans le middleware
 // (edge) comme dans la page.
 //
@@ -6,13 +6,15 @@
 // première étape non faite :
 // 1. objectif : pas de ligne parcours_eleve ;
 // 2. positionnement : parcours_eleve.positionnement_at null ;
-// 3. introduction : user_profile.script1_ouvert_at null.
+// 3. agora : script1_ouvert_at ET agora_valide_at null (un élève qui a déjà
+//    ouvert le Script #1 ne la voit jamais) ;
+// 4. introduction : user_profile.script1_ouvert_at null.
 
 export const ROUTE_ONBOARDING = '/bienvenue'
 
-export type EtapeOnboarding = 'objectif' | 'positionnement' | 'introduction'
+export type EtapeOnboarding = 'objectif' | 'positionnement' | 'agora' | 'introduction'
 
-export const ETAPES_ONBOARDING: EtapeOnboarding[] = ['objectif', 'positionnement', 'introduction']
+export const ETAPES_ONBOARDING: EtapeOnboarding[] = ['objectif', 'positionnement', 'agora', 'introduction']
 
 // Même règle que hasAppAccess (lib/access.ts), recopiée pour garder ce
 // fichier sans import.
@@ -24,12 +26,14 @@ export function etapeOnboarding(p: {
   role: string | null | undefined
   plan: string | null | undefined
   script1OuvertAt: string | null | undefined
+  agoraValideAt: string | null | undefined
   // null : pas de ligne parcours_eleve.
   assignation: { positionnement_at: string | null } | null
 }): EtapeOnboarding | null {
   if (p.role !== 'etudiant' || !accesComplet(p.plan)) return null
   if (!p.assignation) return 'objectif'
   if (!p.assignation.positionnement_at) return 'positionnement'
+  if (!p.script1OuvertAt && !p.agoraValideAt) return 'agora'
   if (!p.script1OuvertAt) return 'introduction'
   return null
 }

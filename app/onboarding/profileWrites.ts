@@ -9,7 +9,12 @@ export const SCRIPT1_OUVERT_EVENT = 'onboarding:script1-ouvert'
 
 type WriteResult = { ok: true } | { ok: false; error: string }
 
-type Colonne = 'charte_acceptee_at' | 'script1_ouvert_at' | 'invitation_script1_vue_at' | 'focus_valide_at'
+type Colonne =
+  | 'charte_acceptee_at'
+  | 'script1_ouvert_at'
+  | 'invitation_script1_vue_at'
+  | 'focus_valide_at'
+  | 'agora_valide_at'
 
 async function stampProfile(
   userId: string,
@@ -53,6 +58,13 @@ export function markInvitationScript1Vue(userId: string): Promise<WriteResult> {
 // effacée, même si l'élève retire une feuille ensuite.
 export function markFocusValide(userId: string): Promise<WriteResult> {
   return stampProfile(userId, 'focus_valide_at', { seulementSiNull: true })
+}
+
+// Étape « Ton Agora » (/bienvenue) : référent « moi » et au moins un autre
+// suiveur enregistrés. Écrite une seule fois ; une date existante n'est jamais
+// remplacée.
+export function markAgoraValide(userId: string): Promise<WriteResult> {
+  return stampProfile(userId, 'agora_valide_at', { seulementSiNull: true })
 }
 
 // Prévient OnboardingGate (monté dans le layout, état séparé) que le
