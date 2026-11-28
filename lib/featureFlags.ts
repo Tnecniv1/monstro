@@ -8,6 +8,7 @@ const COMPTES_NOUVEL_ECRAN_EXERCICE = new Set([
   'c11ba324-5c45-407b-b1c7-6a8be0363a24', // Guillaume
   '81852af4-7af8-41e2-8367-223d0285fbee', // Nicolas
   '627954a2-4abb-403d-b1c2-14e9e0054575', // compte de test
+  '7c17efa9-1b61-4bb0-b0a6-f53432596656', // revue Apple (apple-review@monstro.fr)
 ])
 
 export function voitNouvelEcranExercice(userId?: string | null): boolean {
