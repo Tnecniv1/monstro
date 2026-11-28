@@ -19,6 +19,7 @@ export default function robots(): MetadataRoute.Robots {
         '/mission',
         '/parcours',
         '/profil',
+        '/suivi',
         '/viewer',
       ],
     },

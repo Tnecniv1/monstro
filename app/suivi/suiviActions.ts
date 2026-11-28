@@ -2,7 +2,7 @@
 
 // Élèves suivis par le suiveur de chaque numéro, avec l'initiale du nom
 // (« Nathan B. »), pour le sous-titre « Mère de Nathan B. » de /suivi.
-// chargerConversationsAction (app/forum/suivi) ne lit que le prénom : cette
+// chargerConversationsAction (lib/whatsapp) ne lit que le prénom : cette
 // action complète sans la modifier, avec la même règle de rattachement :
 // suiveur du dernier message du fil (fil du numéro, sans eleve_id) qui porte
 // un referent_id, sinon premier suiveur ayant ce numéro une fois normalisé.

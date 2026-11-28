@@ -1,6 +1,6 @@
 // Types et libellés partagés par l'onglet admin « Objectifs » (tables
 // parcours, parcours_etape, parcours_eleve). « ParcoursObjectif » évite la
-// confusion avec le parcours d'onboarding (app/forum/suivi).
+// confusion avec le parcours d'onboarding (vue Position de /suivi).
 
 import type { FeuilleRow } from './corrections/CorrectionsClient'
 

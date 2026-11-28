@@ -181,7 +181,7 @@ export default function ForumClient({
           <h1 className="text-[28px] font-extrabold tracking-[-0.02em] text-text-primary">Forum</h1>
           {isAdmin && (
             <Link
-              href="/forum/suivi"
+              href="/suivi"
               className="rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-text-secondary hover:bg-surface-2 transition-colors"
             >
               <span className="relative">

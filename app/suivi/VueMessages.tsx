@@ -7,7 +7,8 @@ import {
   marquerConversationLueAction,
   type ConversationWhatsApp,
   type MessageWhatsApp,
-} from '../forum/suivi/conversationActions'
+} from '@/lib/whatsapp/conversationActions'
+import { RELATION_LABELS } from '@/lib/agora/suiveur'
 import { chargerElevesSuivisAction } from './suiviActions'
 
 // Vue Messages de /suivi, même structure que WhatsApp Web :
@@ -19,7 +20,7 @@ import { chargerElevesSuivisAction } from './suiviActions'
 //   #F4F2F8 avec séparateurs de jour, bulles (sortantes à droite #E9E0FB,
 //   reçues à gauche en blanc), médias ; champ « Écrire un message » (Entrée
 //   envoie, Maj+Entrée va à la ligne).
-// Données : actions de app/forum/suivi/conversationActions.ts, réutilisées
+// Données : actions de lib/whatsapp/conversationActions.ts, réutilisées
 // telles quelles (chargement, lecture, envoi : fenêtre de 24 h vérifiée par
 // le serveur, erreur affichée sous le champ). Rafraîchissement toutes les
 // 30 s quand l'onglet est visible, au retour sur l'onglet et après un envoi.
@@ -29,22 +30,6 @@ import { chargerElevesSuivisAction } from './suiviActions'
 const RAFRAICHISSEMENT_MS = 30_000
 const HAUTEUR_MAX_CHAMP = 140
 const FUSEAU = 'Europe/Paris'
-
-// Codes de referent.relation (copie de app/forum/suivi/ConversationView.tsx).
-const RELATIONS: Record<string, string> = {
-  pere: 'Père',
-  mere: 'Mère',
-  frere: 'Frère',
-  soeur: 'Sœur',
-  parrain: 'Parrain',
-  marraine: 'Marraine',
-  ami: 'Ami',
-  oncle: 'Oncle',
-  tante: 'Tante',
-  coach_sport: 'Coach de sport',
-  parent: 'Parent',
-  autre: 'Proche',
-}
 
 // 33612345678 → « +33 6 •• •• •• 78 » ; autres pays : indicatif et 2 derniers chiffres.
 function numeroMasque(t: string): string {
@@ -57,13 +42,16 @@ function nomAffiche(c: ConversationWhatsApp): string {
   return [c.suiveur?.prenom, c.suiveur?.nom].filter(Boolean).join(' ') || numeroMasque(c.telephone)
 }
 
-// « Mère de Nathan B. », « Ami d'Alice M. », « Élève », « Numéro inconnu ».
+// « Mère de Nathan B. », « Ami d'Alice M. », « Élève », « Numéro inconnu » ;
+// libellés de lib/agora/suiveur.ts, « Proche » pour 'autre' ou une relation
+// inconnue ; rien quand le suiveur est l'élève lui-même ('moi').
 function sousTitre(c: ConversationWhatsApp, eleves: string[] | undefined): string {
   if (c.eleve) return 'Élève'
   if (!c.suiveur) return 'Numéro inconnu'
+  const code = c.suiveur.relation ?? ''
+  if (code === 'moi') return ''
   const noms = (eleves ?? c.suiveur.eleves).join(', ')
-  if (c.suiveur.relation === 'moi') return noms ? `${noms} (élève)` : 'Élève'
-  const relation = RELATIONS[c.suiveur.relation ?? ''] ?? 'Suiveur'
+  const relation = code !== 'autre' && RELATION_LABELS[code] ? RELATION_LABELS[code] : 'Proche'
   if (!noms) return relation
   return /^[aeiouyàâéèêëîïôöûü]/i.test(noms) ? `${relation} d'${noms}` : `${relation} de ${noms}`
 }
@@ -422,7 +410,7 @@ function Fil({
         <Rond nom={nom} taille={40} />
         <div className="min-w-0">
           <p className="truncate text-[15px] font-bold text-[#1E2233]">{nom}</p>
-          <p className="truncate text-[13px] text-[#5B5D6E]">{sous}</p>
+          {sous && <p className="truncate text-[13px] text-[#5B5D6E]">{sous}</p>}
         </div>
       </div>
 

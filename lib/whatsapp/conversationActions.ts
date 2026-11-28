@@ -1,7 +1,7 @@
 'use server'
 
-// Conversations WhatsApp avec les suiveurs et les élèves (table whatsapp_message), onglet
-// Conversation du Suivi. Un fil = un élève (messages portant eleve_id), sinon un numéro : un élève
+// Conversations WhatsApp avec les suiveurs et les élèves (table whatsapp_message), vue
+// Messages de /suivi. Un fil = un élève (messages portant eleve_id), sinon un numéro : un élève
 // partage souvent le numéro d'un parent, chacun garde pourtant son propre fil.
 // Lecture et mise à jour avec la session admin (RLS admin) ; les médias du bucket privé
 // whatsapp-media sont servis en URL signées, générées avec le client service role après requireAdmin().
@@ -16,7 +16,7 @@ import { chargerIndexReferents } from '@/lib/twilio/whatsappMessage'
 
 export type { ResumeImport }
 
-// Validité des URL signées : la vue est rechargée à chaque ouverture de l'onglet
+// Validité des URL signées : la vue est rechargée à chaque ouverture de l'vue
 const DUREE_URL_SIGNEE = 3600
 // Taille de page PostgREST (max-rows par défaut de Supabase)
 const PAGE = 1000
