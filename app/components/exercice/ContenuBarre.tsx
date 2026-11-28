@@ -128,7 +128,7 @@ export default function ContenuBarre({
 
   // Questions en attente (admin) en tête ; Aide (FAQ du Forum) entre Agora et Admin.
   const liensCompte: { libelle: string; href: string; pastille?: boolean }[] = [
-    ...(isAdmin ? [{ libelle: 'Questions en attente', href: '/forum?filtre=toutes', pastille: true }] : []),
+    ...(isAdmin ? [{ libelle: 'Questions en attente', href: '/forum', pastille: true }] : []),
     { libelle: 'Profil', href: '/profil' },
     { libelle: 'Tableau de bord', href: '/dashboard' },
     { libelle: 'Agora', href: '/agora' },

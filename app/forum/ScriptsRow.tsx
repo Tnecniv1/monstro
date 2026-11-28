@@ -13,7 +13,7 @@ function DocIcon() {
 
 // Forme minimale nécessaire à l'affichage de la carte — le type concret
 // (ForumScript ou ForumResource) est préservé via le générique T, pour que
-// onSelect rende l'objet complet (ForumClient sait alors quel modal ouvrir).
+// onSelect rende l'objet complet (l'appelant sait alors quel modal ouvrir).
 interface CardVisual {
   id: string
   titre: string

@@ -1,6 +1,6 @@
 import type { Feuille, ForumScript, ForumTicket, TicketStatut } from './types'
 
-// Partagé par TicketsPanel (liste) et Conversation (en-tête).
+// Partagé par la FAQ (liste) et le fil des questions (statut).
 export const STATUT_STYLE: Record<TicketStatut, string> = {
   ouvert: 'bg-accent/10 text-accent',
   ferme: 'bg-success/15 text-success',

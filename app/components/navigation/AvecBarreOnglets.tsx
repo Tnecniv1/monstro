@@ -8,7 +8,7 @@ import BarreLaterale from '../exercice/BarreLaterale'
 type ProfilBarre = { role: string | null; confidentiel: boolean | null; userId?: string }
 
 // Pages élève principales (/, /parcours, /entrainement, /bibliotheque,
-// /forum, /classement et leurs sous-pages) : barre d'onglets en bas et padding bas du
+// /classement et leurs sous-pages) : barre d'onglets en bas et padding bas du
 // contenu pour qu'elle ne masque rien. Sans utilisateur connecté, rien n'est
 // ajouté. profil : déjà chargé par l'appelant (accueil) ; sinon lu ici.
 // Comptes du nouvel écran Exercice (lib/featureFlags.ts) : barre latérale à

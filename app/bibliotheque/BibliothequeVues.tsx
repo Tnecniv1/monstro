@@ -17,8 +17,8 @@ const VUES: { key: VueBibliotheque; label: string }[] = [
   { key: 'problemes', label: 'Problèmes' },
   { key: 'cours', label: 'Cours' },
 ]
-
-// Contrôle segmenté « Problèmes | Cours », version compacte de celui du Forum
+// Contrôle segmenté « Problèmes | Cours », version compacte de celui des filtres
+// du Forum : même hauteur que les pastilles de sa ligne (24px).
 // (ForumTabs) : même hauteur que les pastilles de sa ligne (24px).
 function ToggleVue({ vue, onVue }: { vue: VueBibliotheque; onVue: (vue: VueBibliotheque) => void }) {
   return (

@@ -10,8 +10,8 @@ import { APP_STORE_URL } from '@/lib/appStore'
 
 const DISMISS_KEY = 'monstro_app_banner_dismissed'
 
-// Admin, et pages plein écran (lecture d'une feuille, missions) : pas de bandeau.
-const SECTIONS_EXCLUES = ['/admin', '/suivi', '/viewer', '/mission', '/bienvenue']
+// Admin, Forum, et pages plein écran (lecture d'une feuille, missions) : pas de bandeau.
+const SECTIONS_EXCLUES = ['/admin', '/suivi', '/forum', '/viewer', '/mission', '/bienvenue']
 
 type Plateforme = 'ios-safari' | 'ios-autre' | 'android' | 'ordinateur'
 

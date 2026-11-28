@@ -21,15 +21,15 @@ export default async function QuestionPage({ params }: { params: { id: string } 
   const ticket = data as Pick<ForumTicket, 'id' | 'topic_id' | 'sujet' | 'feuille_id' | 'numero_exercice'> | null
   if (!ticket) notFound()
 
-  // Ticket d'un topic de sens : affiché dans son onglet, comme avant.
-  if (ticket.topic_id != null) redirect(`/forum?ticket=${ticket.id}`)
+  // Ticket d'un topic de sens : plus affiché sur le web.
+  if (ticket.topic_id != null) notFound()
   // Question Problème numérotée : sa place est sur la page du problème.
   if (ticket.sujet === 'probleme' && ticket.feuille_id && ticket.numero_exercice != null) {
     redirect(problemeHref(ticket.feuille_id, ticket.numero_exercice))
   }
 
   return (
-    <div className="min-h-screen bg-bg">
+    <div>
       <div className="mx-auto max-w-[760px] space-y-5 px-4 py-5">
         <Link
           href="/forum/faq"
