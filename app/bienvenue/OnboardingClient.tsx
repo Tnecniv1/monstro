@@ -629,7 +629,9 @@ function ResultatPositionnement({
 
 // ─── Étape 3 : Ton Agora ───────────────────────────────────────────────────
 // Numéro WhatsApp de l'élève (son référent « moi », via assurer_referent_moi)
-// et au moins une autre personne (ajouter_suiveur). Rien n'est écrit avant
+// et personnes qui le suivent (ajouter_suiveur) : tout est facultatif, l'élève
+// peut continuer sans rien saisir. Seule une saisie commencée mais invalide
+// ou incomplète bloque « Continuer ». Rien n'est écrit avant
 // « Continuer » ; une personne déjà liée (9 derniers chiffres) n'est pas
 // ajoutée une seconde fois : après une erreur, « Continuer » reprend sans
 // doublon. Toute erreur s'affiche.
@@ -680,8 +682,10 @@ function EtapeAgora({
     const v = verifications[i]
     if (v.etat === 'ok') aAjouter.push({ ...p.valeur, numero: v.numero })
   })
-  const bloquee = verifications.some((v) => v.etat === 'erreur' || v.etat === 'incomplet')
-  const pret = numeroEleve !== null && !bloquee && deja.length + aAjouter.length >= 1
+  // Facultatif : seul un numéro ou une fiche commencés mais invalides bloquent.
+  const eleveBloque = eleve.etat === 'erreur' || eleve.etat === 'incomplet'
+  const bloquee = eleveBloque || verifications.some((v) => v.etat === 'erreur' || v.etat === 'incomplet')
+  const pret = !bloquee
 
   function modifier(cle: number, modif: Partial<SuiveurSaisi>) {
     setPersonnes((l) => l.map((p) => (p.cle === cle ? { ...p, valeur: { ...p.valeur, ...modif } } : p)))
@@ -695,7 +699,7 @@ function EtapeAgora({
   }
 
   async function continuer() {
-    if (!pret || !numeroEleve) return
+    if (!pret) return
     const supabase = createClient()
     setEnCours(true)
     setErreur(null)
@@ -704,9 +708,12 @@ function EtapeAgora({
       setEnCours(false)
     }
 
-    // 1. Référent « moi » : créé ou mis à jour, numéro recopié dans le profil.
-    const { error: errMoi } = await supabase.rpc('assurer_referent_moi', { p_telephone: numeroEleve })
-    if (errMoi) return echec(`Ton numéro n’a pas pu être enregistré : ${errMoi.message}`)
+    // 1. Référent « moi » (seulement si l'élève a donné son numéro) : créé ou
+    // mis à jour, numéro recopié dans le profil.
+    if (numeroEleve) {
+      const { error: errMoi } = await supabase.rpc('assurer_referent_moi', { p_telephone: numeroEleve })
+      if (errMoi) return echec(`Ton numéro n’a pas pu être enregistré : ${errMoi.message}`)
+    }
 
     // 2. Personnes : liens actifs relus, pour ne jamais ajouter deux fois.
     const { data: liens, error: errLiens } = await supabase
@@ -743,7 +750,14 @@ function EtapeAgora({
         <>
           <MessageErreur message={erreur} />
           {!pret && !enCours && (
-            <p className="text-center text-xs text-text-muted">Ajoute ton numéro et au moins une personne pour continuer.</p>
+            <p className="text-center text-xs text-text-muted">
+              Complète ou efface ce que tu as commencé à saisir pour continuer.
+            </p>
+          )}
+          {pret && !enCours && (
+            <p className="text-center text-xs text-text-muted">
+              Tout est facultatif : tu pourras compléter plus tard depuis ton Agora.
+            </p>
           )}
           <button type="button" onClick={continuer} disabled={!pret || enCours} className={btnAction}>
             {enCours ? 'Enregistrement…' : erreur ? 'Réessayer' : 'Continuer'}
@@ -751,13 +765,16 @@ function EtapeAgora({
         </>
       }
     >
-      <Titre titre="Ton Agora" sousTitre="Les personnes qui te soutiennent reçoivent chaque dimanche un résumé de ton travail." />
+      <Titre
+        titre="Ton Agora"
+        sousTitre="Ces numéros servent uniquement à communiquer ta progression et à encadrer ton travail : chaque dimanche, les personnes qui te soutiennent reçoivent un résumé de ton travail sur WhatsApp. C’est facultatif."
+      />
 
       <section className="space-y-2 rounded-2xl border border-border bg-surface p-4">
         <p className="text-sm font-bold text-text-primary">Toi</p>
         <label className="block space-y-1">
           <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
-            Ton numéro WhatsApp (le tien, pas celui d’un parent)
+            Ton numéro WhatsApp (facultatif — le tien, pas celui d’un parent)
           </span>
           <input
             type="tel"
@@ -772,7 +789,9 @@ function EtapeAgora({
       </section>
 
       <section className="space-y-3">
-        <p className="text-sm font-bold text-text-primary">Ajoute au moins une personne</p>
+        <p className="text-sm font-bold text-text-primary">
+          Une personne qui te soutient <span className="font-normal text-text-muted">(facultatif)</span>
+        </p>
         {deja.map((r) => (
           <div key={r.lienId} className="rounded-2xl border border-border bg-surface px-4 py-3">
             <p className="text-sm font-semibold text-text-primary">{[r.prenom, r.nom].filter(Boolean).join(' ') || '—'}</p>
