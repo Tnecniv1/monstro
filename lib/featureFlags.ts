@@ -11,6 +11,12 @@ const COMPTES_NOUVEL_ECRAN_EXERCICE = new Set([
   '7c17efa9-1b61-4bb0-b0a6-f53432596656', // revue Apple (apple-review@monstro.fr)
 ])
 
+// Nouvel écran Exercice ouvert à tous les comptes connectés (les visiteurs
+// gardent la page d'accueil et le bandeau). Mettre à false pour revenir à la
+// liste de comptes ci-dessus.
+const NOUVEL_ECRAN_EXERCICE_POUR_TOUS = true
+
 export function voitNouvelEcranExercice(userId?: string | null): boolean {
+  if (NOUVEL_ECRAN_EXERCICE_POUR_TOUS) return !!userId
   return !!userId && COMPTES_NOUVEL_ECRAN_EXERCICE.has(userId)
 }
