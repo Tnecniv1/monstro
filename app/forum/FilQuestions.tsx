@@ -6,7 +6,6 @@ import { useForumAttente } from '../components/ForumAttenteProvider'
 import MathText from '../components/MathText'
 import Composer from './Composer'
 import KebabMenu from './KebabMenu'
-import { STATUT_STYLE } from './questionMeta'
 import { formatRelative } from './relativeTime'
 import { TICKET_COLUMNS, titreQuestionProbleme } from './types'
 import type { ForumMessage, ForumTicket } from './types'
@@ -25,13 +24,8 @@ type Auteur = {
   role: string | null
 }
 
-// Question ouverte de l'utilisateur (n'importe quel sujet) : de quoi la
-// situer (Problème : feuille + numéro) et l'ouvrir.
-export type QuestionOuverte = Pick<ForumTicket, 'id' | 'sujet' | 'feuille_id' | 'numero_exercice'>
-
 export function useFilQuestions({
   userId,
-  isAdmin,
   cle,
   chargerTickets,
 }: {
@@ -48,10 +42,6 @@ export function useFilQuestions({
   const [messages, setMessages] = useState<ForumMessage[]>([])
   const [auteurs, setAuteurs] = useState<Map<string, Auteur>>(new Map())
   const [loading, setLoading] = useState(true)
-  // Question ouverte de l'utilisateur, tous sujets confondus (trigger
-  // forum_enforce_one_open_ticket). null tant que non vérifié.
-  const [aUneQuestionOuverte, setAUneQuestionOuverte] = useState<boolean | null>(null)
-  const [questionOuverte, setQuestionOuverte] = useState<QuestionOuverte | null>(null)
 
   async function chargerAuteurs(ids: string[]) {
     const manquants = Array.from(new Set(ids)).filter((id) => !auteurs.has(id))
@@ -62,23 +52,6 @@ export function useFilQuestions({
       ;((data ?? []) as Auteur[]).forEach((a) => next.set(a.id, a))
       return next
     })
-  }
-
-  async function verifierQuestionOuverte() {
-    if (isAdmin) {
-      setAUneQuestionOuverte(false)
-      setQuestionOuverte(null)
-      return
-    }
-    const { data } = await supabase
-      .from('forum_tickets')
-      .select('id, sujet, feuille_id, numero_exercice')
-      .eq('user_id', userId)
-      .neq('statut', 'ferme')
-      .limit(1)
-    const ouverte = ((data ?? [])[0] as QuestionOuverte | undefined) ?? null
-    setQuestionOuverte(ouverte)
-    setAUneQuestionOuverte(ouverte !== null)
   }
 
   // Lecture enregistrée (forum_lecture, lu_le imposé par trigger) puis
@@ -112,7 +85,6 @@ export function useFilQuestions({
       marquerLus(ids)
     }
     charger()
-    verifierQuestionOuverte()
     return () => {
       cancelled = true
     }
@@ -132,10 +104,6 @@ export function useFilQuestions({
     setTickets((prev) => [ticket, ...prev])
     setMessages((prev) => [...prev, message])
     chargerAuteurs([userId])
-    if (!isAdmin) {
-      setAUneQuestionOuverte(true)
-      setQuestionOuverte(ticket)
-    }
     marquerLus([ticket.id])
   }
 
@@ -158,16 +126,6 @@ export function useFilQuestions({
     return null
   }
 
-  // .select('id') : une mise à jour filtrée par la RLS renvoie 0 ligne sans erreur.
-  async function resoudre(ticketId: string): Promise<string | null> {
-    const { data, error } = await supabase.from('forum_tickets').update({ statut: 'ferme' }).eq('id', ticketId).select('id')
-    if (error) return error.message
-    if (!data || data.length === 0) return "Tu n'as pas le droit de fermer cette question."
-    setTickets((prev) => prev.map((t) => (t.id === ticketId ? { ...t, statut: 'ferme' } : t)))
-    refreshAttente()
-    verifierQuestionOuverte()
-    return null
-  }
 
   // Renvoie true si la question a été supprimée.
   async function supprimerQuestion(ticketId: string): Promise<boolean> {
@@ -180,7 +138,6 @@ export function useFilQuestions({
     setTickets((prev) => prev.filter((t) => t.id !== ticketId))
     setMessages((prev) => prev.filter((m) => m.ticket_id !== ticketId))
     refreshAttente()
-    verifierQuestionOuverte()
     return true
   }
 
@@ -217,12 +174,9 @@ export function useFilQuestions({
     messages,
     auteurs,
     loading,
-    aUneQuestionOuverte,
-    questionOuverte,
     televerserImage,
     ajouterQuestion,
     repondre,
-    resoudre,
     supprimerQuestion,
     supprimerMessage,
     basculerEpingle,
@@ -338,12 +292,10 @@ export function FilQuestion({
 }) {
   const [envoi, setEnvoi] = useState(false)
   const [erreur, setErreur] = useState<string | null>(null)
-  const [resolution, setResolution] = useState(false)
 
   const [question, ...reponses] = fil.messages.filter((m) => m.ticket_id === ticket.id)
   const auteur = fil.auteurs.get(ticket.user_id)
   const estAuteur = ticket.user_id === userId
-  const ouverte = ticket.statut !== 'ferme'
 
   async function envoyer(texte: string, image: File | null): Promise<boolean> {
     setEnvoi(true)
@@ -352,14 +304,6 @@ export function FilQuestion({
     setEnvoi(false)
     setErreur(err)
     return err === null
-  }
-
-  async function resoudre() {
-    setResolution(true)
-    setErreur(null)
-    const err = await fil.resoudre(ticket.id)
-    setResolution(false)
-    if (err) setErreur(err)
   }
 
   async function supprimer() {
@@ -374,11 +318,6 @@ export function FilQuestion({
           <p className="truncate text-sm font-bold text-text-primary">{nomAffiche(auteur, estAuteur)}</p>
           <p className="text-xs text-text-muted">{formatRelative(ticket.created_at)}</p>
         </div>
-        {ticket.statut && (
-          <span className={`shrink-0 rounded-lg px-2 py-1 text-xs font-bold ${STATUT_STYLE[ticket.statut]}`}>
-            {ouverte ? 'Ouverte' : 'Résolue'}
-          </span>
-        )}
         {(estAuteur || isAdmin) && (
           <KebabMenu
             label="Actions de la question"
@@ -434,26 +373,7 @@ export function FilQuestion({
         </div>
       )}
 
-      {ouverte ? (
-        <div className="flex flex-wrap items-end gap-2">
-          <Composer sending={envoi} error={erreur} onSend={envoyer} placeholder="Répondre…" variante="fil" />
-          {(estAuteur || isAdmin) && (
-            <button
-              type="button"
-              onClick={resoudre}
-              disabled={resolution}
-              className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-[10px] border border-success bg-success/10 px-4 text-sm font-bold text-success transition-colors hover:bg-success/15 disabled:opacity-50"
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <polyline points="20 6 9 17 4 12" />
-              </svg>
-              {resolution ? 'Fermeture…' : 'Résolu'}
-            </button>
-          )}
-        </div>
-      ) : (
-        <p className="border-t border-border pt-4 text-center text-sm font-medium text-success">Question résolue</p>
-      )}
+      <Composer sending={envoi} error={erreur} onSend={envoyer} placeholder="Répondre…" variante="fil" />
     </article>
   )
 }

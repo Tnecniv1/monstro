@@ -1,6 +1,5 @@
 'use client'
 
-import Link from 'next/link'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import MathText from '../MathText'
 import { poserQuestionProbleme, type FilQuestions } from '../../forum/FilQuestions'
@@ -10,10 +9,9 @@ import type { ExerciceAffiche } from './donnees'
 // (rayon 20, bordure #ECECEF), texte en haut, + en bas à gauche, envoi à
 // droite. Port de monstro-expo components/exercice/BarreQuestion.tsx
 // (disposition 'boite').
-// Répond dans la question ouverte de l'élève sur cet exercice s'il y en a
-// une, sinon en pose une nouvelle (poserQuestionProbleme : sujet Problème,
-// feuille + numéro automatiques). Question ouverte ailleurs : message de
-// blocage (une seule à la fois).
+// Répond dans la question de l'élève sur cet exercice s'il y en a une, sinon
+// en pose une nouvelle (poserQuestionProbleme : sujet Problème, feuille +
+// numéro automatiques). Pas de fermeture ni de limite de questions.
 // + : gris sans session, violet dès qu'une session existe ; onPlus absent
 // (mode lecture) : pas de +. Ordinateur : Entrée envoie, Maj+Entrée va à la
 // ligne ; écran tactile : envoi par le bouton.
@@ -69,9 +67,8 @@ export default function ChampQuestion({
     el.style.overflowY = el.scrollHeight > HAUTEUR_MAX_PX ? 'auto' : 'hidden'
   }, [texte])
 
-  const maQuestion = fil.tickets.find((t) => t.user_id === userId && t.statut !== 'ferme') ?? null
-  const ouverteAilleurs =
-    fil.questionOuverte && !fil.tickets.some((t) => t.id === fil.questionOuverte!.id) ? fil.questionOuverte : null
+  // Une conversation par élève et par exercice : sa question la plus récente.
+  const maQuestion = fil.tickets.find((t) => t.user_id === userId) ?? null
   const avecSession = (exercice.entrainement?.sessions.length ?? 0) > 0
 
   async function envoyer() {
@@ -101,19 +98,6 @@ export default function ChampQuestion({
     if (!window.matchMedia('(pointer: fine)').matches) return
     e.preventDefault()
     envoyer()
-  }
-
-  if (ouverteAilleurs) {
-    return (
-      <div className="space-y-1 rounded-xl bg-[#F3EEFD] p-3">
-        <p className="text-[13px] leading-[18px] text-[#1E2233]">
-          Tu as déjà une question ouverte. Marque-la résolue pour en poser une nouvelle.
-        </p>
-        <Link href={`/forum/question/${ouverteAilleurs.id}`} className="text-[13px] font-bold text-[#6D28D9] hover:underline">
-          Ouvrir ma question
-        </Link>
-      </div>
-    )
   }
 
   return (

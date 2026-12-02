@@ -9,14 +9,12 @@ import type { ForumMessage, ForumTicket } from '../../forum/types'
 // l'énoncé. Port de monstro-expo components/exercice/QuestionsExercice.tsx
 // et QuestionsAutres.tsx :
 // - « TES QUESTIONS » : celles de l'élève (FilQuestion : question, réponses,
-//   « Répondre… », ✓ Résolu ; réponse d'un admin signée « Vincent · prof ») ;
+//   « Répondre… » ; réponse d'un admin signée « Vincent · prof ») ;
 //   affiché s'il y en a (mode lecture : toujours, avec un message sinon) ;
 // - dessous, repliées : celles des autres élèves, en lecture seule.
 // Les questions chargées sont marquées lues par useFilQuestions.
 
 const PAR_PAGE = 5
-const VERT = '#16784C'
-const VERT_FOND = '#E7F6EE'
 
 export default function QuestionsExercice({
   fil,
@@ -61,20 +59,15 @@ function initiales(pseudo: string | null | undefined): string {
 }
 
 // Repliée : une ligne (filet en haut, 2-3 avatars superposés, « N questions
-// d'autres élèves », chevron) ; absente si N = 0. Dépliée : résolues
-// d'abord, puis les plus récentes ; 5 à la fois, « Voir plus » au-delà.
+// d'autres élèves », chevron) ; absente si N = 0. Dépliée : les plus
+// récentes d'abord ; 5 à la fois, « Voir plus » au-delà.
 function QuestionsAutres({ fil, userId }: { fil: FilQuestions; userId: string }) {
   const [ouverte, setOuverte] = useState(false)
   const [nombre, setNombre] = useState(PAR_PAGE)
 
   const autres = fil.tickets
     .filter((t) => t.user_id !== userId)
-    .sort((a, b) => {
-      const ra = a.statut === 'ferme' ? 0 : 1
-      const rb = b.statut === 'ferme' ? 0 : 1
-      if (ra !== rb) return ra - rb
-      return b.created_at.localeCompare(a.created_at)
-    })
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
 
   // Autre exercice : repliée.
   const cle = autres.map((t) => t.id).join(',')
@@ -138,13 +131,12 @@ function QuestionsAutres({ fil, userId }: { fil: FilQuestions; userId: string })
   )
 }
 
-// Avatar, pseudo (jamais de nom), statut, texte, puis les réponses en retrait
+// Avatar, pseudo (jamais de nom), texte, puis les réponses en retrait
 // avec un filet violet clair : « Toi », « Vincent · prof » pour un admin,
 // sinon le pseudo.
 function QuestionAutre({ ticket, fil, userId }: { ticket: ForumTicket; fil: FilQuestions; userId: string }) {
   const [question, ...reponses] = fil.messages.filter((m) => m.ticket_id === ticket.id)
   const auteur = fil.auteurs.get(ticket.user_id)
-  const resolue = ticket.statut === 'ferme'
 
   return (
     <article className="space-y-2">
@@ -156,12 +148,6 @@ function QuestionAutre({ ticket, fil, userId }: { ticket: ForumTicket; fil: FilQ
           {initiales(auteur?.pseudo)}
         </span>
         <span className="min-w-0 flex-1 truncate text-sm font-bold text-[#1E2233]">{auteur?.pseudo || '—'}</span>
-        <span
-          className="shrink-0 rounded-lg px-2 py-[3px] text-xs font-bold"
-          style={resolue ? { background: VERT_FOND, color: VERT } : { background: '#EEEEF1', color: '#6B6D80' }}
-        >
-          {resolue ? 'Résolue' : 'En attente'}
-        </span>
       </div>
 
       {question ? <Message message={question} /> : <p className="text-[15px] leading-[22px] text-[#1E2233]">{ticket.titre}</p>}

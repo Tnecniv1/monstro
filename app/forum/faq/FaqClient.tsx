@@ -8,7 +8,7 @@ import { useForumAttente } from '../../components/ForumAttenteProvider'
 import { PointAttente } from '../../components/PastilleCompteur'
 import NouveauTicketModal from '../NouveauTicketModal'
 import { fetchPseudoMap } from '../profiles'
-import { STATUT_STYLE, questionReference } from '../questionMeta'
+import { questionReference } from '../questionMeta'
 import { formatRelative } from '../relativeTime'
 import { SUJET_LABEL, TICKET_COLUMNS, estQuestionFaq } from '../types'
 import type { Feuille, ForumScript, ForumTicket, QuestionSujet } from '../types'
@@ -25,13 +25,10 @@ interface Props {
   scripts: ForumScript[]
 }
 
-export default function FaqClient({ userId, isAdmin, feuilles, focusIds, scripts }: Props) {
+export default function FaqClient({ userId, feuilles, focusIds, scripts }: Props) {
   const router = useRouter()
   const [tickets, setTickets] = useState<ForumTicket[] | null>(null)
   const [pseudos, setPseudos] = useState<Map<string, string>>(new Map())
-  // Question ouverte de l'utilisateur, tous sujets confondus (trigger
-  // forum_enforce_one_open_ticket) : « + Question » masqué, comme avant.
-  const [aUneQuestionOuverte, setAUneQuestionOuverte] = useState(true)
   const [showModal, setShowModal] = useState(false)
 
   useEffect(() => {
@@ -49,15 +46,6 @@ export default function FaqClient({ userId, isAdmin, feuilles, focusIds, scripts
         setTickets(rows)
         setPseudos(map)
       })
-    supabase
-      .from('forum_tickets')
-      .select('id')
-      .eq('user_id', userId)
-      .neq('statut', 'ferme')
-      .limit(1)
-      .then(({ data }) => {
-        if (!cancelled) setAUneQuestionOuverte((data ?? []).length > 0)
-      })
     return () => {
       cancelled = true
     }
@@ -66,21 +54,18 @@ export default function FaqClient({ userId, isAdmin, feuilles, focusIds, scripts
   const feuilleById = useMemo(() => new Map(feuilles.map((f) => [f.id, f])), [feuilles])
   const scriptById = useMemo(() => new Map(scripts.map((s) => [s.id, s])), [scripts])
 
-  // Épinglées : Méthode et Application seulement. Toutes les autres : ouvertes
-  // d'abord, puis de la plus récente à la plus ancienne (ordre de la requête,
-  // conservé par le tri stable).
+  // Épinglées : Méthode et Application seulement. Toutes les autres : de la
+  // plus récente à la plus ancienne (ordre de la requête).
   const [epinglees, autres] = useMemo(() => {
     const liste = tickets ?? []
     const estEpinglee = (t: ForumTicket) => t.epingle && (t.sujet === 'methode' || t.sujet === 'application')
     return [
       liste.filter(estEpinglee),
-      liste
-        .filter((t) => !estEpinglee(t))
-        .sort((a, b) => Number(b.statut !== 'ferme') - Number(a.statut !== 'ferme')),
+      liste.filter((t) => !estEpinglee(t)),
     ]
   }, [tickets])
 
-  const canCreateTicket = isAdmin || !aUneQuestionOuverte
+  const canCreateTicket = true
 
   function liste(items: ForumTicket[]) {
     return (
@@ -177,11 +162,6 @@ function LigneQuestion({ ticket: t, auteur, reference }: { ticket: ForumTicket; 
           </p>
         </div>
         {enAttente.has(t.id) && <PointAttente />}
-        {t.statut && (
-          <span className={`shrink-0 rounded-lg px-2 py-1 text-xs font-bold ${STATUT_STYLE[t.statut]}`}>
-            {t.statut === 'ferme' ? 'Résolue' : 'Ouverte'}
-          </span>
-        )}
       </Link>
     </li>
   )

@@ -40,8 +40,8 @@ export default function ProblemeClient({ feuille, numero, userId, isAdmin }: Pro
       <CarteEnonce feuille={feuille} numero={numero} />
 
       <BlocQuestion
-        bloque={fil.aUneQuestionOuverte === true}
-        pret={fil.aUneQuestionOuverte !== null}
+        bloque={false}
+        pret
         onEnvoyer={poserQuestion}
       />
 
@@ -144,13 +144,6 @@ function BlocQuestion({
   return (
     <section className="space-y-3 rounded-[14px] border border-border bg-surface p-5">
       <h2 className="text-base font-bold text-text-primary">Bloqué ? Pose ta question sur ce problème</h2>
-
-      {bloque && (
-        <p className="rounded-xl bg-accent/5 px-4 py-3 text-sm text-text-primary">
-          Tu as déjà une question ouverte. Clique sur «&nbsp;Résolu&nbsp;» quand c&apos;est clair pour toi, et tu
-          pourras en poser une nouvelle.
-        </p>
-      )}
 
       <textarea
         value={texte}

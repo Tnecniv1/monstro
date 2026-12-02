@@ -13,7 +13,7 @@ import type { Feuille, ForumMessage, ForumTicket } from './types'
 
 // Liste compacte des questions du forum (page /forum) : une carte, une ligne
 // par question : nombre de réponses (corail à 0, vert sinon), question sur
-// une ligne, référence, auteur, date, épingle ; menu ⋮ (résoudre, épingler,
+// une ligne, référence, auteur, date, épingle ; menu ⋮ (épingler,
 // supprimer) pour l'auteur et l'admin. Un clic déplie la ligne sur place (une
 // seule à la fois) : question complète, réponses, champ « Répondre… » (tout
 // utilisateur connecté, comme le permet la base). Données et actions :
@@ -161,14 +161,7 @@ function LigneQuestion({
     return err === null
   }
 
-  async function resoudre() {
-    setErreur(null)
-    const err = await fil.resoudre(ticket.id)
-    if (err) setErreur(err)
-  }
-
   const actions: KebabItem[] = [
-    ...(ticket.statut !== 'ferme' ? [{ label: 'Marquer comme résolue', onClick: resoudre }] : []),
     ...(isAdmin ? [{ label: ticket.epingle ? 'Désépingler' : 'Épingler', onClick: () => fil.basculerEpingle(ticket) }] : []),
     { label: 'Supprimer la question', danger: true, onClick: () => void fil.supprimerQuestion(ticket.id) },
   ]

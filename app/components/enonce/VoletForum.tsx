@@ -1,7 +1,6 @@
 'use client'
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import Link from 'next/link'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { ExerciceEnCours } from '@/lib/exerciceEnCours'
 import MathText from '../MathText'
 import Composer from '../../forum/Composer'
@@ -38,17 +37,11 @@ export default function VoletForum({ exercice, userId }: { exercice: ExerciceEnC
   const [lectureId, setLectureId] = useState<string | null>(null)
   const [listeOuverte, setListeOuverte] = useState(false)
 
-  // Sa question sur cet exercice : l'ouverte, sinon la plus récente.
-  const miennes = fil.tickets.filter((t) => t.user_id === userId)
-  const maQuestion = miennes.find((t) => t.statut !== 'ferme') ?? miennes[0] ?? null
+  // Sa question sur cet exercice : la plus récente (une conversation par
+  // exercice, sans fermeture).
+  const maQuestion = fil.tickets.find((t) => t.user_id === userId) ?? null
   const autres = fil.tickets.filter((t) => t.id !== maQuestion?.id)
   const enLecture = lectureId ? fil.tickets.find((t) => t.id === lectureId) ?? null : null
-
-  // Question ouverte ailleurs (autre exercice ou autre sujet) : bloque la
-  // création d'une nouvelle question (trigger forum_enforce_one_open_ticket).
-  const ouverteAilleurs =
-    fil.questionOuverte && !fil.tickets.some((t) => t.id === fil.questionOuverte!.id) ? fil.questionOuverte : null
-  const titreFeuilleAilleurs = useTitreFeuille(fil, ouverteAilleurs?.feuille_id ?? null)
 
   function actualiser() {
     setVersion((v) => v + 1)
@@ -70,11 +63,10 @@ export default function VoletForum({ exercice, userId }: { exercice: ExerciceEnC
             ‹ Retour
           </button>
           <span className="flex-1" />
-          <Statut ticket={enLecture} />
           <BoutonActualiser onClick={actualiser} />
         </div>
         <Fil ticket={enLecture} fil={fil} userId={userId} />
-        <BasDeConversation ticket={enLecture} fil={fil} userId={userId} />
+        <BarreReponse ticket={enLecture} fil={fil} />
       </div>
     )
   }
@@ -90,12 +82,9 @@ export default function VoletForum({ exercice, userId }: { exercice: ExerciceEnC
       />
     ) : null
 
-  // Nouvelle question : bloquée par une question ouverte sur un autre exercice.
-  const barreNouvelle = ouverteAilleurs ? (
-    <Blocage question={ouverteAilleurs} titreFeuille={titreFeuilleAilleurs} />
-  ) : (
+  const barreNouvelle = (
     <BarreEnvoi
-      placeholder={maQuestion ? 'Poser une nouvelle question…' : 'Écrire ta question…'}
+      placeholder="Écrire ta question…"
       onEnvoyer={(texte, image) =>
         poserQuestionProbleme(
           fil,
@@ -135,54 +124,17 @@ export default function VoletForum({ exercice, userId }: { exercice: ExerciceEnC
     )
   }
 
-  const ouverte = maQuestion.statut !== 'ferme'
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center gap-2 px-4 pb-2">
         <p className="text-xs font-bold uppercase tracking-[0.06em] text-text-muted">Ta question</p>
-        <Statut ticket={maQuestion} />
         <span className="flex-1" />
         <BoutonActualiser onClick={actualiser} />
       </div>
       {lienAutres && <div className="shrink-0 px-4 pb-2">{lienAutres}</div>}
       <Fil ticket={maQuestion} fil={fil} userId={userId} />
-      {ouverte ? <BasDeConversation ticket={maQuestion} fil={fil} userId={userId} /> : barreNouvelle}
+      <BarreReponse ticket={maQuestion} fil={fil} />
     </div>
-  )
-}
-
-// Titre d'une feuille (message de blocage) ; null tant que non chargé.
-function useTitreFeuille(fil: FilQuestions, feuilleId: string | null): string | null {
-  const [titre, setTitre] = useState<string | null>(null)
-  useEffect(() => {
-    setTitre(null)
-    if (!feuilleId) return
-    let annule = false
-    fil.supabase
-      .from('feuille_entrainement')
-      .select('titre')
-      .eq('id', feuilleId)
-      .maybeSingle()
-      .then(({ data }) => {
-        if (!annule) setTitre((data as { titre: string } | null)?.titre ?? null)
-      })
-    return () => {
-      annule = true
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [feuilleId])
-  return titre
-}
-
-function Statut({ ticket }: { ticket: ForumTicket }) {
-  const ouverte = ticket.statut !== 'ferme'
-  return (
-    <span
-      className="shrink-0 rounded-full px-2.5 py-0.5 text-xs font-bold"
-      style={ouverte ? { background: '#FEF3C7', color: '#B45309' } : { background: '#DCFCE7', color: '#15803D' }}
-    >
-      {ouverte ? 'Ouverte' : 'Résolue'}
-    </span>
   )
 }
 
@@ -247,7 +199,6 @@ function ListeAutres({
                     </span>
                     <span className="block truncate text-xs text-text-muted">{auteur?.pseudo?.trim() || '—'}</span>
                   </span>
-                  <Statut ticket={t} />
                 </button>
               </li>
             )
@@ -329,53 +280,14 @@ function Fil({ ticket, fil, userId }: { ticket: ForumTicket; fil: FilQuestions; 
   )
 }
 
-// Bas d'une conversation : « ✓ Résolu » pour l'auteur et barre de réponse
-// tant que la question est ouverte ; sinon « Question résolue ».
-function BasDeConversation({ ticket, fil, userId }: { ticket: ForumTicket; fil: FilQuestions; userId: string }) {
-  const [resolution, setResolution] = useState(false)
-  const [erreur, setErreur] = useState<string | null>(null)
-
-  if (ticket.statut === 'ferme') {
-    return (
-      <p className="shrink-0 border-t border-border px-4 py-3 text-center text-sm font-medium text-success">
-        Question résolue
-      </p>
-    )
-  }
-
-  async function resoudre() {
-    setResolution(true)
-    setErreur(null)
-    const err = await fil.resoudre(ticket.id)
-    setResolution(false)
-    if (err) setErreur(err)
-  }
-
+// Bas d'une conversation : barre de réponse (pas de fermeture).
+function BarreReponse({ ticket, fil }: { ticket: ForumTicket; fil: FilQuestions }) {
   return (
-    <>
-      {ticket.user_id === userId && (
-        <div className="shrink-0 px-4 pb-2">
-          {erreur && <p className="mb-1 text-xs text-danger">{erreur}</p>}
-          <button
-            type="button"
-            onClick={resoudre}
-            disabled={resolution}
-            className="inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-sm font-bold transition-colors disabled:opacity-50"
-            style={{ background: '#DCFCE7', color: '#15803D' }}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <polyline points="20 6 9 17 4 12" />
-            </svg>
-            {resolution ? 'Fermeture…' : 'Résolu'}
-          </button>
-        </div>
-      )}
-      <BarreEnvoi
-        key={ticket.id}
-        placeholder="Écrire un message…"
-        onEnvoyer={(texte, image) => fil.repondre(ticket.id, texte, image)}
-      />
-    </>
+    <BarreEnvoi
+      key={ticket.id}
+      placeholder="Écrire un message…"
+      onEnvoyer={(texte, image) => fil.repondre(ticket.id, texte, image)}
+    />
   )
 }
 
@@ -406,33 +318,6 @@ function BarreEnvoi({
       style={{ paddingBottom: 'max(10px, env(safe-area-inset-bottom))' }}
     >
       <Composer sending={envoi} error={erreur} onSend={envoyer} placeholder={placeholder} variante="fil" />
-    </div>
-  )
-}
-
-// Remplace la barre d'envoi quand l'élève a déjà une question ouverte ailleurs.
-function Blocage({
-  question,
-  titreFeuille,
-}: {
-  question: NonNullable<FilQuestions['questionOuverte']>
-  titreFeuille: string | null
-}) {
-  const reference =
-    question.sujet === 'probleme' && question.numero_exercice != null
-      ? ` (Exercice ${question.numero_exercice}${titreFeuille ? ` · ${titreFeuille}` : ''})`
-      : ''
-  return (
-    <div
-      className="shrink-0 border-t border-border bg-surface px-4 pt-3 text-sm text-text-primary"
-      style={{ paddingBottom: 'max(12px, env(safe-area-inset-bottom))' }}
-    >
-      <p className="rounded-xl bg-accent/5 px-3 py-2.5">
-        Tu as déjà une question ouverte{reference}. Marque-la résolue pour en poser une nouvelle.{' '}
-        <Link href={`/forum/question/${question.id}`} className="font-semibold text-accent hover:underline">
-          Ouvrir ma question
-        </Link>
-      </p>
     </div>
   )
 }

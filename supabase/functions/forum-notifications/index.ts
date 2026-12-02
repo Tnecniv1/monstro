@@ -3,7 +3,8 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { handlePushResults, sendExpoPush, type ExpoPushMessage } from "../_shared/expoPush.ts";
 
 // Notifications push du forum, appelée par deux Database Webhooks (INSERT) :
-// - forum_messages : réponse dans une question → auteur + participants ;
+// - forum_messages : réponse dans une question → auteur + participants +
+//   admins (l'admin est prévenu de chaque message, même sans avoir écrit) ;
 // - forum_tickets (topic_id null) : nouvelle question → admins.
 // Les tickets des topics de sens (topic_id renseigné) ne notifient personne.
 
@@ -101,7 +102,7 @@ function sortie(logPrefix: string, raison: string) {
 }
 
 // Réponse dans une question : auteur du ticket + toute personne ayant déjà
-// écrit dans le ticket, sauf l'expéditeur.
+// écrit dans le ticket + tous les admins, sauf l'expéditeur.
 async function surNouveauMessage(record: Record<string, unknown>) {
   const ticketId = record.ticket_id as string | undefined;
   const expediteurId = record.user_id as string | undefined;
@@ -125,8 +126,18 @@ async function surNouveauMessage(record: Record<string, unknown>) {
     .eq("ticket_id", ticketId);
   if (participantsError) throw participantsError;
 
-  const ids = new Set<string>([ticket.user_id, ...(participants ?? []).map((p) => p.user_id as string)]);
-  console.log(`${logPrefix} auteur + participants (distincts) : ${ids.size}`);
+  const { data: admins, error: adminsError } = await supabase
+    .from("user_profile")
+    .select("id")
+    .eq("role", "admin");
+  if (adminsError) throw adminsError;
+
+  const ids = new Set<string>([
+    ticket.user_id,
+    ...(participants ?? []).map((p) => p.user_id as string),
+    ...(admins ?? []).map((a) => a.id as string),
+  ]);
+  console.log(`${logPrefix} auteur + participants + admins (distincts) : ${ids.size}`);
   ids.delete(expediteurId);
   console.log(`${logPrefix} après retrait de l'expéditeur : ${ids.size}`);
   if (ids.size === 0) return sortie(logPrefix, "aucun destinataire hors expéditeur (ex. premier message de l'auteur)");
