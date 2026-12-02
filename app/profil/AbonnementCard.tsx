@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
+import { lireGraine } from '../components/CaptureGraine'
 
 type Statut =
   | 'active'
@@ -136,7 +137,9 @@ export default function AbonnementCard() {
     setError(null)
     const supabase = createClient()
     const { data, error: fnError } =
-      await supabase.functions.invoke<FnResponse>('abonnement-checkout')
+      await supabase.functions.invoke<FnResponse>('abonnement-checkout', {
+        body: { graine: lireGraine() },
+      })
     if (fnError || data?.error || !data?.url) {
       setError(fnError?.message ?? data?.error ?? 'Une erreur est survenue')
       setInvoking(false)
