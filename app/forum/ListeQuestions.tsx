@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 import { estSansReponse, nbReponses } from '@/lib/forum/sansReponse'
 import MathText from '../components/MathText'
 import Composer from './Composer'
+import ExerciceQuestion from './ExerciceQuestion'
 import { useFilQuestions, type FilQuestions } from './FilQuestions'
 import KebabMenu, { type KebabItem } from './KebabMenu'
 import { formatRelative } from './relativeTime'
@@ -211,6 +212,9 @@ function LigneQuestion({
 
       {ouverte && (
         <div id={zoneId} className="space-y-4 px-4 pb-4 pt-1 sm:pl-[88px]">
+          {ticket.feuille_id && ticket.numero_exercice != null && (
+            <ExerciceQuestion feuilleId={ticket.feuille_id} numero={ticket.numero_exercice} />
+          )}
           {question && <Contenu message={question} />}
 
           {reponses.length > 0 && (
