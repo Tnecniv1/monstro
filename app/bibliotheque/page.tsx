@@ -3,7 +3,8 @@ import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import type { Feuille } from './BibliothequeClient'
 import BibliothequeVues from './BibliothequeVues'
-import { estCategorieCours, type Cours } from './cours'
+import { estCategorieCours, type Cours, type VueBibliotheque } from './cours'
+import type { ForumScript } from '../forum/types'
 
 export default async function BibliothequePage({
   searchParams,
@@ -22,7 +23,7 @@ export default async function BibliothequePage({
   const vueParam = Array.isArray(searchParams.vue) ? searchParams.vue[0] : searchParams.vue
   const categorieParam = Array.isArray(searchParams.categorie) ? searchParams.categorie[0] : searchParams.categorie
 
-  const [{ data }, { data: focusData }, { data: terminesData }, { data: coursData }] = await Promise.all([
+  const [{ data }, { data: focusData }, { data: terminesData }, { data: coursData }, { data: scriptsData }] = await Promise.all([
     supabase
       .from('feuille_entrainement')
       .select(`
@@ -50,6 +51,11 @@ export default async function BibliothequePage({
       .from('forum_resources')
       .select('id, titre, description, pdf_url, categorie')
       .order('ordre'),
+    // Scripts (vue « Scripts ») — anciens scripts du Forum.
+    supabase
+      .from('forum_scripts')
+      .select('id, titre, description, citation, etapes, cover_url, video_url, ordre')
+      .order('ordre'),
   ])
 
   const focusIds = new Set(focusData?.map((f) => f.feuille_id) ?? [])
@@ -67,11 +73,13 @@ export default async function BibliothequePage({
 
   const feuilles = (data ?? []) as unknown as Feuille[]
   const cours = (coursData ?? []) as Cours[]
+  const scripts = ((scriptsData ?? []) as ForumScript[]).map((s) => ({ ...s, etapes: s.etapes ?? [] }))
 
   // Ancien onboarding (étape Focus) désactivé : remplacé par /bienvenue.
   // Le bandeau Focus de BibliothequeVues ne s'affiche donc plus.
   const etapeFocus = null
-  const initialVue = vueParam === 'cours' && !etapeFocus ? 'cours' : 'problemes'
+  const initialVue: VueBibliotheque =
+    !etapeFocus && (vueParam === 'cours' || vueParam === 'scripts') ? vueParam : 'problemes'
   const initialCategorie = initialVue === 'cours' && estCategorieCours(categorieParam) ? categorieParam : null
 
   return (
@@ -85,6 +93,7 @@ export default async function BibliothequePage({
           initialVue={initialVue}
           initialCategorie={initialCategorie}
           cours={cours}
+          scripts={scripts}
           problemes={{
             feuilles,
             focusIds,

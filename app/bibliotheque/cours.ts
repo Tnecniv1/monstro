@@ -18,7 +18,7 @@ export type Cours = {
   categorie: CategorieCours
 }
 
-export type VueBibliotheque = 'problemes' | 'cours'
+export type VueBibliotheque = 'problemes' | 'cours' | 'scripts'
 
 export function estCategorieCours(valeur: unknown): valeur is CategorieCours {
   return CATEGORIES_COURS.includes(valeur as CategorieCours)
@@ -28,5 +28,6 @@ export function estCategorieCours(valeur: unknown): valeur is CategorieCours {
 // la catégorie active.
 export function bibliothequeHref(vue: VueBibliotheque, categorie: CategorieCours | null): string {
   if (vue === 'problemes') return '/bibliotheque'
+  if (vue === 'scripts') return '/bibliotheque?vue=scripts'
   return categorie ? `/bibliotheque?vue=cours&categorie=${categorie}` : '/bibliotheque?vue=cours'
 }

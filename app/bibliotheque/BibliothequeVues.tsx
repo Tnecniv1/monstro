@@ -3,12 +3,15 @@
 import { useState, type ComponentProps } from 'react'
 import BibliothequeClient from './BibliothequeClient'
 import CoursVue from './CoursVue'
+import ScriptsVue from './ScriptsVue'
+import type { ForumScript } from '../forum/types'
 import { bibliothequeHref, type CategorieCours, type Cours, type VueBibliotheque } from './cours'
 
 interface Props {
   initialVue: VueBibliotheque
   initialCategorie: CategorieCours | null
   cours: Cours[]
+  scripts: ForumScript[]
   // Vue « Problèmes » : la Bibliothèque des feuilles (BibliothequeClient).
   problemes: Omit<ComponentProps<typeof BibliothequeClient>, 'toggleVue'>
 }
@@ -16,6 +19,7 @@ interface Props {
 const VUES: { key: VueBibliotheque; label: string }[] = [
   { key: 'problemes', label: 'Problèmes' },
   { key: 'cours', label: 'Cours' },
+  { key: 'scripts', label: 'Scripts' },
 ]
 // Contrôle segmenté « Problèmes | Cours », version compacte de celui des filtres
 // du Forum : même hauteur que les pastilles de sa ligne (24px).
@@ -48,7 +52,7 @@ function ToggleVue({ vue, onVue }: { vue: VueBibliotheque; onVue: (vue: VueBibli
 // droite de sa ligne de pastilles, sous la recherche ; il est masqué pendant
 // l'étape d'onboarding Focus (la page reste alors sur Problèmes). Les deux
 // vues restent montées : recherche et filtres survivent au changement de vue.
-export default function BibliothequeVues({ initialVue, initialCategorie, cours, problemes }: Props) {
+export default function BibliothequeVues({ initialVue, initialCategorie, cours, scripts, problemes }: Props) {
   const [vue, setVue] = useState<VueBibliotheque>(initialVue)
   const [categorie, setCategorie] = useState<CategorieCours | null>(initialCategorie)
 
@@ -71,6 +75,9 @@ export default function BibliothequeVues({ initialVue, initialCategorie, cours, 
       </div>
       <div hidden={vue !== 'cours'}>
         <CoursVue cours={cours} categorie={categorie} onCategorie={changerCategorie} toggleVue={toggleVue} />
+      </div>
+      <div hidden={vue !== 'scripts'}>
+        <ScriptsVue scripts={scripts} toggleVue={toggleVue} />
       </div>
     </>
   )
