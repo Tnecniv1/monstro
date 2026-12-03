@@ -161,6 +161,20 @@ export function useFilQuestions({
     setTickets((prev) => prev.map((t) => (t.id === ticket.id ? { ...t, epingle } : t)))
   }
 
+  // Boucler / rouvrir une question (statut 'ferme' / 'ouvert') : une question
+  // bouclée n'est plus « à répondre » (lib/forum/sansReponse.ts).
+  // .select('id') : 0 ligne = refus de la RLS (auteur ou admin seulement).
+  async function basculerBoucle(ticket: ForumTicket) {
+    const statut = ticket.statut === 'ferme' ? 'ouvert' : 'ferme'
+    const { data, error } = await supabase.from('forum_tickets').update({ statut }).eq('id', ticket.id).select('id')
+    if (error || !data || data.length === 0) {
+      alert('Erreur : ' + (error?.message ?? 'modification refusée.'))
+      return
+    }
+    setTickets((prev) => prev.map((t) => (t.id === ticket.id ? { ...t, statut } : t)))
+    refreshAttente()
+  }
+
   async function supprimerMessage(messageId: string) {
     if (!confirm('Supprimer ce message ?')) return
     const precedent = messages
@@ -184,6 +198,7 @@ export function useFilQuestions({
     supprimerQuestion,
     supprimerMessage,
     basculerEpingle,
+    basculerBoucle,
   }
 }
 

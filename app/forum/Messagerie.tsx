@@ -18,7 +18,8 @@ import type { Feuille, ForumMessage, ForumTicket } from './types'
 //   si le dernier message est d'un admin), pastille = messages de l'élève
 //   depuis la dernière réponse. La pastille reste tant que la question est
 //   « à répondre » (lib/forum/sansReponse.ts) : l'ouvrir ne l'efface pas,
-//   y répondre si ;
+//   y répondre si, ou la boucler (bouton « Boucler » de la question
+//   ouverte, statut 'ferme') : une question bouclée n'a plus de pastille ;
 // - à droite : en-tête (élève, référence, énoncé, menu ⋮), fil sur fond
 //   #F4F2F8 avec séparateurs de jour, bulles (élève à gauche en blanc,
 //   réponses à droite #E9E0FB), champ de réponse (Composer).
@@ -229,7 +230,10 @@ function LigneQuestion({
               {dateListe(m?.created_at ?? ticket.created_at)}
             </span>
           </span>
-          {reference && <span className="block truncate text-xs font-bold text-[#6D28D9]">{reference}</span>}
+          <span className="flex items-center gap-1.5">
+            {reference && <span className="min-w-0 truncate text-xs font-bold text-[#6D28D9]">{reference}</span>}
+            {ticket.statut === 'ferme' && <IconeBouclee />}
+          </span>
           <span className="mt-0.5 flex items-center gap-2">
             <span className="min-w-0 flex-1 truncate text-[13px] text-[#5B5D6E]">
               {m ? `${deVous ? 'Vous : ' : ''}${m.contenu.replace(/\s+/g, ' ')}` : ticket.titre}
@@ -249,6 +253,17 @@ function LigneQuestion({
         </span>
       </button>
     </li>
+  )
+}
+
+function IconeBouclee() {
+  return (
+    <span className="flex shrink-0 items-center gap-0.5 text-[11px] font-bold text-[#16784C]">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d="M5 12l5 5L20 7" />
+      </svg>
+      Bouclée
+    </span>
   )
 }
 
@@ -292,6 +307,7 @@ function Conversation({
     return err === null
   }
 
+  const bouclee = ticket.statut === 'ferme'
   const actions: KebabItem[] = [
     { label: ticket.epingle ? 'Désépingler' : 'Épingler', onClick: () => fil.basculerEpingle(ticket) },
     {
@@ -343,6 +359,17 @@ function Conversation({
             Énoncé
           </button>
         )}
+        <button
+          type="button"
+          onClick={() => fil.basculerBoucle(ticket)}
+          className={`h-9 shrink-0 rounded-full border px-3.5 text-[13px] font-bold transition-colors ${
+            bouclee
+              ? 'border-[#ECECEF] bg-white text-[#1E2233] hover:bg-[#FAFAFA]'
+              : 'border-[#E7F6EE] bg-[#E7F6EE] text-[#16784C] hover:opacity-90'
+          }`}
+        >
+          {bouclee ? 'Rouvrir' : 'Boucler'}
+        </button>
         <KebabMenu label="Actions de la question" items={actions} />
       </div>
 
@@ -372,6 +399,11 @@ function Conversation({
             ))}
           </div>
         ))}
+        {bouclee && (
+          <div className="mt-3 flex justify-center">
+            <span className="rounded-full bg-[#E7F6EE] px-3 py-1 text-xs font-bold text-[#16784C]">Question bouclée</span>
+          </div>
+        )}
         {estARepondre(ticket, fil.messages, admins) && messages.length > 0 && (
           <div className="mt-3 flex justify-center">
             <span className="rounded-full bg-[#F3EEFD] px-3 py-1 text-xs font-bold text-[#6D28D9]">{nom} attend ta réponse</span>
