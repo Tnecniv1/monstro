@@ -50,3 +50,17 @@ export function libelleJour(jour: string): string {
     year: 'numeric',
   })
 }
+
+// Durée d'attente compacte depuis un horodatage : "5 min", "22 h", "3 jours".
+export function formatAttente(iso: string): string {
+  const diffMin = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60_000))
+  if (diffMin < 60) return `${diffMin} min`
+  const diffH = Math.floor(diffMin / 60)
+  if (diffH < 48) return `${diffH} h`
+  return `${Math.floor(diffH / 24)} jours`
+}
+
+// Au-delà de 48 h, l'attente est signalée en corail plutôt qu'en violet.
+export function attenteLongue(iso: string): boolean {
+  return Date.now() - new Date(iso).getTime() >= 48 * 3_600_000
+}

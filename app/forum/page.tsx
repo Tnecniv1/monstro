@@ -7,7 +7,8 @@ import type { Feuille } from './types'
 
 // Forum : une seule liste de questions (ListeQuestions), une ligne par
 // question, dépliée sur place avec ses réponses et un champ pour répondre.
-// ?filtre=toutes : toutes les questions ; sinon celles sans réponse.
+// ?filtre=toutes : toutes les questions ; sinon celles à répondre (admin)
+// ou sans réponse (élève) — règles de lib/forum/sansReponse.ts.
 // En-tête et bouton « Suivi » : layout.tsx.
 export default async function ForumPage({
   searchParams,
@@ -17,6 +18,7 @@ export default async function ForumPage({
   const { user, profile } = await getUser()
   const brut = Array.isArray(searchParams.filtre) ? searchParams.filtre[0] : searchParams.filtre
   const filtre: FiltreListe = brut === 'toutes' ? 'toutes' : 'sans-reponse'
+  const isAdmin = isForumAdmin(profile?.role)
 
   // Référence des questions (« Feuille · Exo n »).
   const { data: feuilles } = await createClient().from('feuille_entrainement').select('id, titre, volume')
@@ -28,7 +30,7 @@ export default async function ForumPage({
         <nav aria-label="Filtre des questions" className="flex rounded-full border border-[#ECECEF] bg-white p-1">
           {(
             [
-              { cle: 'sans-reponse', libelle: 'Sans réponse', href: '/forum' },
+              { cle: 'sans-reponse', libelle: isAdmin ? 'À répondre' : 'Sans réponse', href: '/forum' },
               { cle: 'toutes', libelle: 'Toutes', href: '/forum?filtre=toutes' },
             ] as const
           ).map((f) => {
@@ -53,7 +55,7 @@ export default async function ForumPage({
         filtre={filtre}
         feuilles={(feuilles ?? []) as Feuille[]}
         userId={user.id}
-        isAdmin={isForumAdmin(profile?.role)}
+        isAdmin={isAdmin}
       />
     </main>
   )
