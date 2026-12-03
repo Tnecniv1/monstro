@@ -24,6 +24,7 @@ import type { Feuille, ForumMessage, ForumTicket } from './types'
 //   réponses à droite #E9E0FB), champ de réponse (Composer).
 // Données et actions : useFilQuestions, comme la liste élève.
 // Moins de 768 px : la liste, puis la question ouverte en plein écran.
+// Barres de défilement fines, visibles seulement au survol (defilement-fin).
 
 const FUSEAU = 'Europe/Paris'
 
@@ -132,7 +133,7 @@ export default function Messagerie({ feuilles, userId }: { feuilles: Feuille[]; 
             </span>
           )}
         </div>
-        <ul className="min-h-0 flex-1 overflow-y-auto">
+        <ul className="defilement-fin min-h-0 flex-1 overflow-y-auto">
           {fil.loading && (
             <li className="flex justify-center py-8">
               <span className="h-5 w-5 animate-spin rounded-full border-2 border-[#6D28D9] border-t-transparent" />
@@ -346,12 +347,12 @@ function Conversation({
       </div>
 
       {enonce && avecEnonce && (
-        <div className="max-h-[45%] shrink-0 overflow-y-auto border-b border-[#ECECEF] bg-white p-3">
+        <div className="defilement-fin max-h-[45%] shrink-0 overflow-y-auto border-b border-[#ECECEF] bg-white p-3">
           <ExerciceQuestion feuilleId={ticket.feuille_id!} numero={ticket.numero_exercice!} />
         </div>
       )}
 
-      <div ref={filRef} className="min-h-0 flex-1 overflow-y-auto bg-[#F4F2F8] px-4 py-3 md:px-[8%]">
+      <div ref={filRef} className="defilement-fin min-h-0 flex-1 overflow-y-auto bg-[#F4F2F8] px-4 py-3 md:px-[8%]">
         {blocs.map((b) => (
           <div key={b.jour}>
             <div className="my-3 flex justify-center">
