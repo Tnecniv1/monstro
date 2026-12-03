@@ -2,13 +2,15 @@ import Link from 'next/link'
 import { createClient } from '@/lib/supabase/server'
 import { getUser } from '@/lib/supabase/getUser'
 import ListeQuestions, { type FiltreListe } from './ListeQuestions'
+import Messagerie from './Messagerie'
 import { isForumAdmin } from './adminGate'
 import type { Feuille } from './types'
 
-// Forum : une seule liste de questions (ListeQuestions), une ligne par
-// question, dépliée sur place avec ses réponses et un champ pour répondre.
-// ?filtre=toutes : toutes les questions ; sinon celles à répondre (admin)
-// ou sans réponse (élève) — règles de lib/forum/sansReponse.ts.
+// Forum. Admin : messagerie façon WhatsApp Web (Messagerie), toutes les
+// questions à gauche, la question ouverte à droite. Élève : une seule liste
+// de questions (ListeQuestions), une ligne par question, dépliée sur place
+// avec ses réponses et un champ pour répondre ; ?filtre=toutes : toutes les
+// questions ; sinon celles sans réponse.
 // En-tête et bouton « Suivi » : layout.tsx.
 export default async function ForumPage({
   searchParams,
@@ -18,10 +20,17 @@ export default async function ForumPage({
   const { user, profile } = await getUser()
   const brut = Array.isArray(searchParams.filtre) ? searchParams.filtre[0] : searchParams.filtre
   const filtre: FiltreListe = brut === 'toutes' ? 'toutes' : 'sans-reponse'
-  const isAdmin = isForumAdmin(profile?.role)
 
   // Référence des questions (« Feuille · Exo n »).
   const { data: feuilles } = await createClient().from('feuille_entrainement').select('id, titre, volume')
+
+  if (isForumAdmin(profile?.role)) {
+    return (
+      <main className="h-full">
+        <Messagerie feuilles={(feuilles ?? []) as Feuille[]} userId={user.id} />
+      </main>
+    )
+  }
 
   return (
     <main className="mx-auto flex max-w-[820px] flex-col gap-4 px-4 py-6">
@@ -30,7 +39,7 @@ export default async function ForumPage({
         <nav aria-label="Filtre des questions" className="flex rounded-full border border-[#ECECEF] bg-white p-1">
           {(
             [
-              { cle: 'sans-reponse', libelle: isAdmin ? 'À répondre' : 'Sans réponse', href: '/forum' },
+              { cle: 'sans-reponse', libelle: 'Sans réponse', href: '/forum' },
               { cle: 'toutes', libelle: 'Toutes', href: '/forum?filtre=toutes' },
             ] as const
           ).map((f) => {
@@ -55,7 +64,7 @@ export default async function ForumPage({
         filtre={filtre}
         feuilles={(feuilles ?? []) as Feuille[]}
         userId={user.id}
-        isAdmin={isAdmin}
+        isAdmin={false}
       />
     </main>
   )

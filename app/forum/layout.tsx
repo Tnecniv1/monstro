@@ -8,6 +8,8 @@ import EnTeteSuivi from '../components/EnTeteSuivi'
 // admin par isForumAdmin. En-tête partagé avec /suivi et /data (EnTeteSuivi) :
 // boutons Suivi | Forum | Data pour l'admin, « MONSTRO · Forum » sinon.
 // Police Plus Jakarta Sans, chargée pour cette section seulement.
+// Hauteur de l'écran : l'en-tête reste en haut, le contenu défile en dessous
+// (la messagerie admin occupe toute la hauteur restante).
 
 const jakarta = Plus_Jakarta_Sans({
   subsets: ['latin'],
@@ -21,9 +23,9 @@ export const metadata: Metadata = {
 
 export default function ForumLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className={`${jakarta.className} min-h-dvh bg-[#FAFAFA] text-[#1E2233]`}>
+    <div className={`${jakarta.className} flex h-dvh flex-col overflow-hidden bg-[#FAFAFA] text-[#1E2233]`}>
       <EnTeteSuivi page="forum" />
-      {children}
+      <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
     </div>
   )
 }
