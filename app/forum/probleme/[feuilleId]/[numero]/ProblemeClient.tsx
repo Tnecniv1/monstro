@@ -41,7 +41,7 @@ export default function ProblemeClient({ feuille, numero, userId, isAdmin }: Pro
 
       <BlocQuestion
         bloque={false}
-        pret
+        pret={!fil.loading}
         onEnvoyer={poserQuestion}
       />
 

@@ -67,6 +67,10 @@ export function useFilQuestions({
 
   useEffect(() => {
     let cancelled = false
+    // Rechargement (autre exercice) : envoi bloqué tant que les questions de
+    // l'exercice affiché ne sont pas chargées (sinon « ma question » pourrait
+    // être celle de l'exercice précédent).
+    setLoading(true)
     async function charger() {
       const { data } = await chargerTickets(supabase)
       const rows = (data ?? []) as ForumTicket[]

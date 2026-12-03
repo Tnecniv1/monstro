@@ -73,7 +73,7 @@ export default function ChampQuestion({
 
   async function envoyer() {
     const t = texte.trim()
-    if (!t || envoi) return
+    if (!t || envoi || fil.loading) return
     setEnvoi(true)
     setErreur(null)
     const err = maQuestion
