@@ -1,24 +1,32 @@
 // Relances WhatsApp automatiques : bienvenue des nouveaux abonnés, puis suivi des absences
-// (relance élève à J+2, alerte parents à J+3, message de reprise au retour de l'élève).
+// (message à l'élève à J=2, message à ses référents à J=3).
 // Appelé par le cron app/api/cron/relances. Serveur uniquement : `supabase` doit être le client
 // service role. Tous les calculs de date se font à l'heure de Paris.
 //
-// Épisode d'absence = date de la dernière session (ou de l'inscription). Une nouvelle session
-// ouvre un nouvel épisode : les compteurs repartent d'eux-mêmes. Chaque décision est enregistrée
-// dans `relance`, dont les index uniques empêchent tout doublon : le job peut tourner plusieurs
-// fois le même jour sans rien renvoyer.
+// Décision quotidienne (une fois par jour, à 16 h 30), pour chaque élève :
+// 1. Boucle complète cette semaine (lundi–dimanche) → rien. Boucle complète : tous les messages
+//    prévus pour son profil sont partis (élève + référents, référents seuls, ou élève seul).
+// 2. J = jours depuis la dernière session (à défaut, depuis l'inscription).
+//    - J = 2 → message à l'élève, s'il est joignable (son numéro, sinon celui de son référent
+//      « moi ») ;
+//    - J = 3 → message à chacun de ses référents actifs autres que lui-même, sauf le samedi et le
+//      dimanche (pas de report au lundi) ;
+//    - autre valeur → rien.
+// 3. Rotation des versions : chaque personne reçoit la version suivante de la dernière qu'elle a
+//    reçue (v1 → v2 → v3 → v1), en commençant par v1. Le Content SID envoyé est enregistré dans
+//    relance.modele.
 //
-// Règle de démarrage (RELANCES_ABSENCES_DEPUIS) : les jours d'absence sont comptés à partir de
-// max(derniere_session, mise en service). Une absence commencée avant la mise en service est donc
-// relancée normalement, comme si elle avait commencé ce jour-là.
+// Chaque décision est enregistrée dans `relance`, épisode = date de la dernière session (ou de
+// l'inscription). Comme J vaut 2 ou 3 un seul jour par épisode, les index uniques
+// (élève, type, épisode, référent) empêchent tout doublon si le job tourne plusieurs fois.
 //
-// Garde-fous contre la sur-sollicitation :
-// - délai de grâce : rien dans les 3 jours qui suivent le début de l'abonnement ;
-// - au plus une alerte parents par période glissante de 7 jours pour un même élève ;
-// - pas d'alerte parents le samedi ni le dimanche (rapport du dimanche) : elle part le lundi ;
-// - jamais d'alerte ni de reprise vers l'élève lui-même s'il est son propre suiveur (relation
-//   « moi », ou même numéro et même prénom : lib/relances/eleveLuiMeme.ts) ;
-// - l'élève peut couper ses propres rappels (profil) : ses parents restent prévenus.
+// Garde-fous conservés :
+// - élèves exclus manuellement (fiche admin), non éligibles à l'Agora, faux comptes : rien ;
+// - jamais de message « référent » vers l'élève lui-même (relation « moi », ou même numéro et
+//   même prénom : lib/relances/eleveLuiMeme.ts) ;
+// - vérifications techniques, motif enregistré : rappels coupés par l'élève, mode SMS, téléphone
+//   invalide, numéro de l'élève identique à celui d'un référent.
+// La rotation saute les versions inutilisables : v1 sans objectif, v2 sans session.
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { chargerEligibiliteAgora } from '@/lib/agora/eligibilite'
 import { decalerJours, maintenantParis } from '@/lib/agora/planning'
@@ -42,9 +50,9 @@ export type StatutRelance = 'envoye' | 'erreur' | 'dry_run' | StatutIgnore
 type LigneRelance = {
   type: TypeRelance
   referent_id: string | null
-  episode_debut: string | null
   statut: StatutRelance
   erreur: string | null
+  modele: string | null
   created_at: string
 }
 
@@ -53,7 +61,7 @@ export type ResultatEnvoi = { destinataire: string; statut: StatutRelance | 'dej
 export type Decision = {
   eleveId: string
   eleve: string
-  etape: 'bienvenue' | 'reprise' | 'quotidien'
+  etape: 'bienvenue' | 'quotidien'
   decision: string
   raison: string
   envois: ResultatEnvoi[]
@@ -73,26 +81,30 @@ export type IssueRelances =
 export type OptionsRelances = {
   /** Jour de référence (Paris), 'YYYY-MM-DD' : aujourd'hui, ou une date simulée pour les tests. */
   aujourdhui: string
+  /** Simulation des relances d'absence seulement : la bienvenue part toujours en réel. */
   dryRun: boolean
   /** Lancer aussi la vérification quotidienne des absences (sinon : bienvenue seulement). */
   verificationQuotidienne: boolean
   /** Restreindre le traitement à un seul élève (tests). */
   eleveId?: string
-  /**
-   * Mise en service des relances d'absence (RELANCES_ABSENCES_DEPUIS, 'YYYY-MM-DD') : les jours
-   * d'absence sont comptés à partir de max(derniere_session, cette date). null = pas de règle de
-   * démarrage (simulation seulement : la route refuse le mode réel sans cette date).
-   */
-  absencesDepuis: string | null
 }
 
-// ContentSid de chaque modèle WhatsApp validé
-export const VARIABLES_MODELES: Record<TypeRelance, string> = {
-  bienvenue: 'TWILIO_TPL_BIENVENUE',
-  relance_eleve: 'TWILIO_TPL_RELANCE_ELEVE',
-  alerte_parents: 'TWILIO_TPL_ALERTE_PARENTS',
-  reprise_parents: 'TWILIO_TPL_REPRISE_PARENTS',
-}
+// Modèle de bienvenue : Content SID lu dans l'environnement
+const VARIABLE_BIENVENUE = 'TWILIO_TPL_BIENVENUE'
+
+// Modèles des relances d'absence (Content SID Twilio), dans l'ordre de rotation v1, v2, v3.
+// Variables : v1 {{1}} prénom de l'élève, {{2}} libellé de l'objectif ; v2 {{1}} prénom de
+// l'élève, {{2}} jour de la dernière session (« mardi ») ; v3 {{1}} prénom de l'élève.
+const MODELES_ELEVE = [
+  'HX16886033e11fd72bf70f7a7d96b00ae7',
+  'HXc549b50cdf715647b62d3ac1c5790d85',
+  'HX1b81d62d8e1365cd3d0a260c2609965e',
+] as const
+const MODELES_REFERENT = [
+  'HX329226279e4e4e2c29a9ce109183ead4',
+  'HX2bdded917e21a8bcc537993401dbe023',
+  'HXdaec2a390108349d3f3f85056dcb2313',
+] as const
 
 const PAUSE_ENTRE_ENVOIS_MS = 300
 const MARQUE_ENVOI_EN_COURS = 'Envoi en cours : interrompu avant la réponse de Twilio ?'
@@ -105,7 +117,7 @@ const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 /** Variables d'environnement manquantes pour un envoi réel (vide = configuration complète). */
 export function configurationManquante(): string[] {
-  const requises = ['TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_WHATSAPP_FROM', ...Object.values(VARIABLES_MODELES)]
+  const requises = ['TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_WHATSAPP_FROM', VARIABLE_BIENVENUE]
   return requises.filter((nom) => !process.env[nom])
 }
 
@@ -143,8 +155,10 @@ async function traiterEnvoi(
     type: TypeRelance
     episode: string | null
     dest: Destinataire
+    /** Content SID du modèle, enregistré dans relance.modele. */
+    modele: string
     variables: Record<string, string>
-    /** Motif de ne pas envoyer, déjà connu (ex. pas de parcours). */
+    /** Motif de ne pas envoyer, déjà connu (ex. rappels coupés). */
     ignore?: StatutIgnore
   },
 ): Promise<ResultatEnvoi> {
@@ -167,6 +181,8 @@ async function traiterEnvoi(
       episode_debut: m.episode,
       statut: statutInitial,
       erreur: erreurInitiale,
+      // Modèle seulement pour un message qui part (ou partirait, en simulation)
+      modele: ignore ? null : m.modele,
     })
     .select('id')
     .single()
@@ -176,17 +192,13 @@ async function traiterEnvoi(
   }
 
   if (ctx.dryRun) {
-    return { destinataire: m.dest.nom, statut: 'dry_run', detail: ignore ?? 'serait envoyé' }
+    return { destinataire: m.dest.nom, statut: 'dry_run', detail: ignore ?? `serait envoyé (${m.modele})` }
   }
   if (ignore || !tel.ok) return { destinataire: m.dest.nom, statut: ignore ?? 'ignore_sans_telephone' }
 
   if (ctx.dernierEnvoiReel) await pause(PAUSE_ENTRE_ENVOIS_MS)
   ctx.dernierEnvoiReel = true
-  const res = await envoyerModeleWhatsApp({
-    numero: tel.numero,
-    contentSid: process.env[VARIABLES_MODELES[m.type]] ?? '',
-    variables: m.variables,
-  })
+  const res = await envoyerModeleWhatsApp({ numero: tel.numero, contentSid: m.modele, variables: m.variables })
 
   const { error: errMaj } = await supabase
     .from('relance')
@@ -233,16 +245,9 @@ type Profil = {
   plan: string
   /** Exclusion manuelle (fiche admin) : aucune relance, ni pour l'élève ni pour ses suiveurs. */
   relances_exclues: boolean
-  /** Réglage du profil : l'élève reçoit-il ses propres rappels (relance J+2) ? */
+  /** Réglage du profil : l'élève reçoit-il ses propres rappels (message J=2) ? */
   rappels_eleve_actifs: boolean
 }
-
-/** Délai de grâce après le début de l'abonnement, pendant lequel rien ne part. */
-const JOURS_DE_GRACE = 3
-/** Message « X a repris l'entraînement » aux parents : désactivé à la demande de Vincent. */
-const REPRISE_ACTIVE = false
-/** Intervalle minimal entre deux alertes parents pour un même élève. */
-const JOURS_ENTRE_ALERTES = 7
 
 const RAISON_EXCLU = 'exclu manuellement des relances'
 
@@ -271,8 +276,11 @@ async function traiter(supabase: SupabaseClient, opts: OptionsRelances): Promise
   const fauxIds = new Set(((faux ?? []) as { user_id: string }[]).map((f) => f.user_id))
   const profils = ((profilsBruts ?? []) as Profil[]).filter((p) => !fauxIds.has(p.id))
 
-  await traiterBienvenues(ctx, profils)
-  if (opts.verificationQuotidienne) await verifierAbsences(ctx, profils, opts.aujourdhui, opts.absencesDepuis)
+  // Bienvenue toujours en réel (même contexte, sans simulation) ; décisions communes
+  const ctxReel: Contexte = { ...ctx, dryRun: false }
+  await traiterBienvenues(ctxReel, profils)
+  ctx.dernierEnvoiReel = ctxReel.dernierEnvoiReel
+  if (opts.verificationQuotidienne) await verifierAbsences(ctx, profils, opts.aujourdhui)
 
   const bilan: Record<string, number> = {}
   for (const d of ctx.decisions) for (const e of d.envois) bilan[e.statut] = (bilan[e.statut] ?? 0) + 1
@@ -290,7 +298,7 @@ async function traiter(supabase: SupabaseClient, opts: OptionsRelances): Promise
 async function lignesRelance(ctx: Contexte, eleveId: string, types: TypeRelance[]): Promise<LigneRelance[]> {
   let q = ctx.supabase
     .from('relance')
-    .select('type, referent_id, episode_debut, statut, erreur, created_at')
+    .select('type, referent_id, statut, erreur, modele, created_at')
     .eq('eleve_id', eleveId)
     .in('type', types)
   if (!ctx.dryRun) q = q.neq('statut', 'dry_run')
@@ -346,6 +354,7 @@ async function traiterBienvenues(ctx: Contexte, profils: Profil[]) {
       type: 'bienvenue',
       episode: null,
       dest: { referentId: null, nom: 'élève', telephone: p.telephone },
+      modele: process.env[VARIABLE_BIENVENUE] ?? '',
       variables: { '1': prenomEleve(p, ''), '2': SITE_URL },
     })
     noter(ctx, { ...base, decision: 'bienvenue', raison: 'abonnement démarré après la mise en service', envois: [envoi] })
@@ -363,10 +372,10 @@ type Suiveur = {
   actif: boolean
 }
 
-async function verifierAbsences(ctx: Contexte, profils: Profil[], aujourdhui: string, absencesDepuis: string | null) {
+async function verifierAbsences(ctx: Contexte, profils: Profil[], aujourdhui: string) {
   const { supabase } = ctx
   const motifBlocage = await chargerEligibiliteAgora(supabase)
-  // Exclus manuellement : ni relance J+2, ni alerte J+3, ni reprise (rien n'est enregistré)
+  // Exclus manuellement : rien n'est enregistré
   const actifs: Profil[] = []
   for (const p of profils) {
     if (motifBlocage(p.id) !== null) continue
@@ -379,33 +388,19 @@ async function verifierAbsences(ctx: Contexte, profils: Profil[], aujourdhui: st
   if (actifs.length === 0) return
   const ids = actifs.map((p) => p.id)
 
-  const [
-    { data: parcours, error: errParcours },
-    { data: liens, error: errLiens },
-    { data: abonnements, error: errAbos },
-  ] = await Promise.all([
+  const [{ data: parcours, error: errParcours }, { data: liens, error: errLiens }] = await Promise.all([
     supabase.from('parcours_eleve').select('user_id, parcours(nom)').in('user_id', ids),
     supabase.from('referent_eleve').select('eleve_id, actif, referent(id, prenom, nom, telephone, mode, relation)').in('eleve_id', ids),
-    supabase.from('abonnement').select('user_id, created_at').in('user_id', ids),
   ])
   if (errParcours) throw new Error(`parcours illisibles : ${errParcours.message}`)
   if (errLiens) throw new Error(`suiveurs illisibles : ${errLiens.message}`)
-  if (errAbos) throw new Error(`abonnements illisibles : ${errAbos.message}`)
 
-  // Début de l'accès (Paris) : abonnement le plus récent, à défaut l'inscription
-  const debutAboDe = new Map<string, string>()
-  for (const a of (abonnements ?? []) as { user_id: string; created_at: string }[]) {
-    const jour = maintenantParis(new Date(a.created_at)).date
-    const prec = debutAboDe.get(a.user_id)
-    if (!prec || jour > prec) debutAboDe.set(a.user_id, jour)
-  }
-
-  const parcoursDe = new Map<string, string>()
+  const objectifDe = new Map<string, string>()
   for (const l of (parcours ?? []) as { user_id: string; parcours: unknown }[]) {
     const pc = (Array.isArray(l.parcours) ? l.parcours[0] : l.parcours) as { nom: string } | null
-    if (pc?.nom) parcoursDe.set(l.user_id, pc.nom)
+    if (pc?.nom) objectifDe.set(l.user_id, pc.nom)
   }
-  // Tous les suiveurs rattachés, actifs ou non : la reprise va à ceux qui ont reçu l'alerte
+  // Tous les suiveurs rattachés, actifs ou non (le référent « moi » sert aussi à joindre l'élève)
   const suiveursDe = new Map<string, Suiveur[]>()
   for (const l of (liens ?? []) as { eleve_id: string; actif: boolean | null; referent: unknown }[]) {
     const r = (Array.isArray(l.referent) ? l.referent[0] : l.referent) as
@@ -426,9 +421,7 @@ async function verifierAbsences(ctx: Contexte, profils: Profil[], aujourdhui: st
 
   for (const p of actifs) {
     try {
-      const inscription = p.created_at ? maintenantParis(new Date(p.created_at)).date : null
-      const debutAcces = debutAboDe.get(p.id) ?? inscription
-      await verifierEleve(ctx, p, aujourdhui, absencesDepuis, debutAcces, parcoursDe.get(p.id) ?? null, suiveursDe.get(p.id) ?? [])
+      await verifierEleve(ctx, p, aujourdhui, objectifDe.get(p.id) ?? null, suiveursDe.get(p.id) ?? [])
     } catch (e) {
       // Un élève en erreur n'empêche pas les suivants ; le prochain passage reprendra
       noter(ctx, { eleveId: p.id, eleve: nomEleve(p), etape: 'quotidien', decision: 'erreur', raison: (e as Error).message, envois: [] })
@@ -448,180 +441,205 @@ async function derniereSession(ctx: Contexte, eleveId: string, aujourdhui: strin
   return (data?.[0] as { date: string } | undefined)?.date ?? null
 }
 
+/** Message parti (ou qui serait parti, en simulation). */
+const estParti = (l: LigneRelance) => l.statut === 'envoye' || (l.statut === 'dry_run' && !l.erreur)
+
+/**
+ * Index (0, 1, 2) de la version suivante de la dernière reçue ; v1 (0) si aucune. Une version
+ * inutilisable pour cet élève est sautée : la v1 sans objectif, la v2 sans session (« ta dernière
+ * session date de mardi » serait faux). La v3 (prénom seul) est toujours utilisable.
+ */
+function versionSuivante(
+  lignesRecues: LigneRelance[],
+  modeles: readonly string[],
+  utilisable: (v: number) => boolean,
+): number {
+  const derniere = lignesRecues
+    .filter((l) => estParti(l) && l.modele && modeles.includes(l.modele))
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
+  let v = derniere ? (modeles.indexOf(derniere.modele!) + 1) % modeles.length : 0
+  for (let essais = 0; essais < modeles.length && !utilisable(v); essais++) v = (v + 1) % modeles.length
+  return v
+}
+
+/** Lignes « référent » reçues par ce référent, tous élèves confondus (rotation par personne). */
+async function lignesReferent(ctx: Contexte, referentId: string): Promise<LigneRelance[]> {
+  let q = ctx.supabase
+    .from('relance')
+    .select('type, referent_id, statut, erreur, modele, created_at')
+    .eq('referent_id', referentId)
+    .eq('type', 'alerte_parents')
+    .not('modele', 'is', null)
+  if (!ctx.dryRun) q = q.neq('statut', 'dry_run')
+  const { data, error } = await q
+  if (error) throw new Error(`relances du référent illisibles : ${error.message}`)
+  return (data ?? []) as LigneRelance[]
+}
+
+/** Variables du modèle de version `v` (0 = v1, 1 = v2, 2 = v3). */
+function variablesVersion(v: number, prenom: string, objectif: string | null, jourSession: string): Record<string, string> {
+  if (v === 0) return { '1': prenom, '2': objectif ?? '' }
+  if (v === 1) return { '1': prenom, '2': jourSession }
+  return { '1': prenom }
+}
+
 async function verifierEleve(
   ctx: Contexte,
   p: Profil,
   aujourdhui: string,
-  absencesDepuis: string | null,
-  debutAcces: string | null,
-  nomParcours: string | null,
+  objectif: string | null,
   tousSuiveurs: Suiveur[],
 ) {
-  // L'élève lui-même, s'il est son propre suiveur (pour son rapport du dimanche), ne reçoit jamais
-  // ce qui est destiné aux parents.
-  const lui = (s: Suiveur) => estEleveLuiMeme(p, s)
-  const suiveurs = tousSuiveurs.filter((s) => !lui(s))
-  const base = { eleveId: p.id, eleve: nomEleve(p) }
+  const etape = 'quotidien' as const
+  const base = { eleveId: p.id, eleve: nomEleve(p), etape }
   const session = await derniereSession(ctx, p.id, aujourdhui)
   const inscription = p.created_at ? maintenantParis(new Date(p.created_at)).date : null
   const episode = session ?? inscription
   if (!episode) {
-    noter(ctx, { ...base, etape: 'quotidien', decision: 'rien', raison: "ni session ni date d'inscription", envois: [] })
+    noter(ctx, { ...base, decision: 'rien', raison: "ni session ni date d'inscription", envois: [] })
     return
   }
   if (episode > aujourdhui) {
-    noter(ctx, { ...base, etape: 'quotidien', decision: 'rien', raison: 'inscrit après la date simulée', envois: [] })
+    noter(ctx, { ...base, decision: 'rien', raison: 'inscrit après la date simulée', envois: [] })
     return
   }
+  const j = joursEntre(episode, aujourdhui)
   const origine = session ? `dernière session le ${episode}` : `aucune session, inscrit le ${episode}`
-  const lignes = await lignesRelance(ctx, p.id, ['relance_eleve', 'alerte_parents', 'reprise_parents'])
+  if (j !== 2 && j !== 3) {
+    noter(ctx, { ...base, decision: 'rien', raison: `J=${j} (${origine})`, envois: [] })
+    return
+  }
+
+  // ── Profil : qui doit recevoir un message ? ──
+  // Référents : liens actifs, jamais l'élève lui-même
+  const referents = tousSuiveurs.filter((s) => s.actif && !estEleveLuiMeme(p, s))
+  // Élève : son numéro, sinon celui de son référent « moi » (actif d'abord)
+  const moi = tousSuiveurs
+    .filter((s) => s.relation === 'moi' && normaliserTelephone(s.telephone ?? '').ok)
+    .sort((a, b) => Number(b.actif) - Number(a.actif))[0]
+  const destEleve: Destinataire | null = normaliserTelephone(p.telephone ?? '').ok
+    ? { referentId: null, nom: 'élève', telephone: p.telephone }
+    : moi
+      ? { referentId: null, nom: 'élève (numéro « moi »)', telephone: moi.telephone, mode: moi.mode }
+      : null
+  // Numéro de l'élève identique à celui d'un de ses référents : le message arriverait chez le parent
+  const telEleve = destEleve ? normaliserTelephone(destEleve.telephone ?? '') : null
+  const numeroParent =
+    !!telEleve?.ok &&
+    tousSuiveurs.some((s) => !estEleveLuiMeme(p, s) && normaliserTelTwilio(s.telephone ?? '') === telEleve.numero)
+  const motifEleve: StatutIgnore | undefined =
+    p.rappels_eleve_actifs === false
+      ? 'ignore_desactive_par_eleve'
+      : !destEleve
+        ? 'ignore_sans_telephone'
+        : destEleve.mode === 'sms'
+          ? 'ignore_mode_sms'
+          : numeroParent
+            ? 'ignore_numero_parent'
+            : undefined
+  const motifReferent = (s: Suiveur): StatutIgnore | undefined =>
+    s.mode === 'sms' ? 'ignore_mode_sms' : !normaliserTelephone(s.telephone ?? '').ok ? 'ignore_sans_telephone' : undefined
+  // Messages prévus : ceux qu'aucune vérification technique n'empêche de partir
+  const elevePrevu = motifEleve === undefined
+  const referentsPrevus = referents.filter((s) => motifReferent(s) === undefined)
+
+  // ── 1. Boucle complète cette semaine (lundi–dimanche, Paris) → rien ──
+  // Le référent non prévenu un samedi ou un dimanche compte comme prévenu. Cela ne demande aucune
+  // ligne : ce jour-là, J=3 pour l'épisode en cours, et aucun autre message ne peut partir dans le
+  // reste de la semaine (le dimanche suivant, J=4, ou un nouvel épisode trop récent).
+  const lundi = decalerJours(aujourdhui, -((jourSemaine(aujourdhui) + 6) % 7))
+  const lignes = await lignesRelance(ctx, p.id, ['relance_eleve', 'alerte_parents'])
+  const cetteSemaine = (l: LigneRelance) => {
+    const jour = maintenantParis(new Date(l.created_at)).date
+    return jour >= lundi && jour <= aujourdhui
+  }
+  const partiesSemaine = lignes.filter((l) => estParti(l) && cetteSemaine(l))
+  const elevePrevenu = partiesSemaine.some((l) => l.type === 'relance_eleve')
+  const referentPrevenu = (s: Suiveur) => partiesSemaine.some((l) => l.type === 'alerte_parents' && l.referent_id === s.id)
+  const boucleComplete =
+    (elevePrevu || referentsPrevus.length > 0) &&
+    (!elevePrevu || elevePrevenu) &&
+    referentsPrevus.every(referentPrevenu)
+  if (boucleComplete) {
+    noter(ctx, { ...base, decision: 'rien', raison: `J=${j}, boucle complète cette semaine (depuis le ${lundi})`, envois: [] })
+    return
+  }
+
   const prenom = prenomEleve(p, 'votre enfant')
+  const jourSession = nomJour(episode)
+  const utilisable = (v: number) => (v === 0 ? !!objectif : v === 1 ? !!session : true)
 
-  // 1. Reprise : désactivée (trop de messages pour les parents). Le code reste en place, on la
-  //    réactive en passant REPRISE_ACTIVE à true.
-  // Reprise : alerte reçue par les parents lors d'un épisode antérieur, sans reprise depuis
-  const recue = (l: LigneRelance) => l.statut === 'envoye' || (l.statut === 'dry_run' && !l.erreur)
-  const alertesRecues = lignes.filter(
-    (l) => l.type === 'alerte_parents' && l.referent_id && l.episode_debut && l.episode_debut < episode && recue(l),
-  )
-  const episodeAlerte = alertesRecues.map((l) => l.episode_debut!).sort().pop()
-  if (REPRISE_ACTIVE && episodeAlerte && !lignes.some((l) => l.type === 'reprise_parents' && l.episode_debut === episodeAlerte)) {
-    const destinataires = alertesRecues.filter((l) => l.episode_debut === episodeAlerte).map((l) => l.referent_id!)
-    const envois: ResultatEnvoi[] = []
-    for (const refId of destinataires) {
-      const s = suiveurs.find((x) => x.id === refId)
-      if (!s) {
-        if (tousSuiveurs.some((x) => x.id === refId)) continue // l'élève lui-même : rien
-        envois.push({ destinataire: refId.slice(0, 8), statut: 'deja_traite', detail: "suiveur détaché de l'élève : ignoré" })
-        continue
-      }
-      envois.push(
-        await traiterEnvoi(ctx, {
-          eleveId: p.id,
-          type: 'reprise_parents',
-          episode: episodeAlerte,
-          dest: { referentId: s.id, nom: s.nom, telephone: s.telephone, mode: s.mode },
-          variables: { '1': prenom },
-        }),
-      )
-    }
-    noter(ctx, {
-      ...base,
-      etape: 'reprise',
-      decision: 'reprise parents',
-      raison: `parents alertés pour l'épisode du ${episodeAlerte}, ${origine}`,
-      envois,
-    })
-  }
-
-  // 2 à 4. Un seul palier par jour pour l'épisode en cours
-  const etape = 'quotidien' as const
-  const relanceEleve = lignes.some((l) => l.type === 'relance_eleve' && l.episode_debut === episode)
-  const alerte = lignes.some((l) => l.type === 'alerte_parents' && l.episode_debut === episode)
-
-  // Règle de démarrage (RELANCES_ABSENCES_DEPUIS) : décompte à partir de
-  // max(derniere_session, mise en service), pour tous les élèves. Aucun épisode n'est ignoré ;
-  // l'épisode reste identifié par la date de sa dernière session (ou de l'inscription).
-  const anterieur = absencesDepuis !== null && episode < absencesDepuis
-  // Délai de grâce : le décompte ne part qu'à J+1 du début de l'abonnement, donc aucune relance
-  // avant le 3e jour plein après l'abonnement.
-  const finGrace = debutAcces ? decalerJours(debutAcces, JOURS_DE_GRACE - 2) : null
-  let depart = anterieur ? absencesDepuis! : episode
-  let contexte = anterieur ? `${origine}, décompte depuis la mise en service le ${absencesDepuis}` : origine
-  if (finGrace && finGrace > depart) {
-    depart = finGrace
-    contexte = `${origine}, délai de grâce après l'abonnement du ${debutAcces}`
-  }
-  const jours = joursEntre(depart, aujourdhui)
-
-  if (jours < 0) {
-    noter(ctx, { ...base, etape, decision: 'rien', raison: `date simulée antérieure à la mise en service (${contexte})`, envois: [] })
-  } else if (jours < 2) {
-    noter(ctx, { ...base, etape, decision: 'rien', raison: `J+${jours} (${contexte})`, envois: [] })
-  } else if (!relanceEleve) {
-    // Numéro de l'élève identique à celui d'un de ses suiveurs : la relance « élève » arriverait chez
-    // le parent. Pas de relance J+2 ; l'alerte parents J+3 partira normalement.
-    const telEleve = normaliserTelephone(p.telephone ?? '')
-    const numeroParent =
-      telEleve.ok && suiveurs.some((s) => normaliserTelTwilio(s.telephone ?? '') === telEleve.numero)
-    const rappelsCoupes = p.rappels_eleve_actifs === false
+  // ── 2. J = 2 : message à l'élève ──
+  if (j === 2) {
+    const v = versionSuivante(
+      lignes.filter((l) => l.type === 'relance_eleve'),
+      MODELES_ELEVE,
+      utilisable,
+    )
     const envoi = await traiterEnvoi(ctx, {
       eleveId: p.id,
       type: 'relance_eleve',
       episode,
-      dest: { referentId: null, nom: 'élève', telephone: p.telephone },
-      variables: { '1': prenomEleve(p, ''), '2': nomParcours ?? '' },
-      ignore: rappelsCoupes
-        ? 'ignore_desactive_par_eleve'
-        : !telEleve.ok
-        ? 'ignore_sans_telephone'
-        : numeroParent
-          ? 'ignore_numero_parent'
-          : !nomParcours
-            ? 'ignore_sans_parcours'
-            : undefined,
+      dest: destEleve ?? { referentId: null, nom: 'élève', telephone: null },
+      modele: MODELES_ELEVE[v],
+      variables: variablesVersion(v, prenomEleve(p, ''), objectif, jourSession),
+      ignore: motifEleve,
     })
-    noter(ctx, { ...base, etape, decision: 'relance élève (J+2)', raison: `J+${jours} (${contexte})`, envois: [envoi] })
-  } else if (jours < 3) {
-    noter(ctx, { ...base, etape, decision: 'rien', raison: `J+${jours}, élève déjà relancé (${contexte})`, envois: [] })
-  } else if (!alerte && estWeekEnd(aujourdhui)) {
-    noter(ctx, { ...base, etape, decision: 'rien', raison: `J+${jours}, alerte parents reportée au lundi (week-end)`, envois: [] })
-  } else if (!alerte && alerteRecente(lignes, aujourdhui) !== null) {
-    const il = alerteRecente(lignes, aujourdhui)
-    noter(ctx, {
-      ...base,
-      etape,
-      decision: 'rien',
-      raison: `J+${jours}, parents déjà alertés il y a ${il} jour(s) : une alerte au plus tous les ${JOURS_ENTRE_ALERTES} jours`,
-      envois: [],
-    })
-  } else if (!alerte) {
-    const actifs = suiveurs.filter((s) => s.actif)
-    const envois: ResultatEnvoi[] = []
-    if (actifs.length === 0) {
-      envois.push(
-        await traiterEnvoi(ctx, {
-          eleveId: p.id,
-          type: 'alerte_parents',
-          episode,
-          dest: { referentId: null, nom: 'aucun suiveur', telephone: null },
-          variables: {},
-          ignore: 'ignore_sans_referent',
-        }),
-      )
-    }
-    for (const s of actifs) {
-      envois.push(
-        await traiterEnvoi(ctx, {
-          eleveId: p.id,
-          type: 'alerte_parents',
-          episode,
-          dest: { referentId: s.id, nom: s.nom, telephone: s.telephone, mode: s.mode },
-          variables: { '1': prenom },
-        }),
-      )
-    }
-    noter(ctx, { ...base, etape, decision: 'alerte parents (J+3)', raison: `J+${jours} (${contexte})`, envois })
-  } else {
-    noter(ctx, { ...base, etape, decision: 'rien', raison: `J+${jours}, parents déjà prévenus pour cet épisode`, envois: [] })
+    noter(ctx, { ...base, decision: `message élève v${v + 1}`, raison: `J=2 (${origine})`, envois: [envoi] })
+    return
   }
+
+  // ── 3. J = 3 : message aux référents, jamais le week-end (pas de report) ──
+  if (estWeekEnd(aujourdhui)) {
+    noter(ctx, { ...base, decision: 'rien', raison: `J=3, week-end : pas de message au référent (${origine})`, envois: [] })
+    return
+  }
+  const envois: ResultatEnvoi[] = []
+  if (referents.length === 0) {
+    envois.push(
+      await traiterEnvoi(ctx, {
+        eleveId: p.id,
+        type: 'alerte_parents',
+        episode,
+        dest: { referentId: null, nom: 'aucun référent', telephone: null },
+        modele: MODELES_REFERENT[0],
+        variables: {},
+        ignore: 'ignore_sans_referent',
+      }),
+    )
+  }
+  for (const s of referents) {
+    const v = versionSuivante(await lignesReferent(ctx, s.id), MODELES_REFERENT, utilisable)
+    envois.push(
+      await traiterEnvoi(ctx, {
+        eleveId: p.id,
+        type: 'alerte_parents',
+        episode,
+        dest: { referentId: s.id, nom: s.nom, telephone: s.telephone, mode: s.mode },
+        modele: MODELES_REFERENT[v],
+        variables: variablesVersion(v, prenom, objectif, jourSession),
+        ignore: motifReferent(s),
+      }),
+    )
+  }
+  noter(ctx, { ...base, decision: 'message référents', raison: `J=3 (${origine})`, envois })
 }
 
-/** Samedi ou dimanche (date 'YYYY-MM-DD') : pas d'alerte parents, le rapport du dimanche suffit. */
-function estWeekEnd(iso: string): boolean {
+/** Jour de la semaine (0 = dimanche … 6 = samedi) d'une date 'YYYY-MM-DD'. */
+function jourSemaine(iso: string): number {
   const [y, m, d] = iso.split('-').map(Number)
-  const jour = new Date(Date.UTC(y, m - 1, d)).getUTCDay()
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay()
+}
+
+/** Samedi ou dimanche (date 'YYYY-MM-DD'). */
+function estWeekEnd(iso: string): boolean {
+  const jour = jourSemaine(iso)
   return jour === 0 || jour === 6
 }
 
-/** Jours écoulés depuis la dernière alerte parents reçue, si elle date de moins de 7 jours. */
-function alerteRecente(lignes: LigneRelance[], aujourdhui: string): number | null {
-  let plusRecente: number | null = null
-  for (const l of lignes) {
-    if (l.type !== 'alerte_parents' || !l.referent_id) continue
-    if (!(l.statut === 'envoye' || (l.statut === 'dry_run' && !l.erreur))) continue
-    const il = joursEntre(maintenantParis(new Date(l.created_at)).date, aujourdhui)
-    if (il >= 0 && il < JOURS_ENTRE_ALERTES && (plusRecente === null || il < plusRecente)) plusRecente = il
-  }
-  return plusRecente
+const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi']
+
+/** « mardi » : jour de la semaine d'une date 'YYYY-MM-DD', en toutes lettres et en minuscules. */
+function nomJour(iso: string): string {
+  return JOURS[jourSemaine(iso)]
 }

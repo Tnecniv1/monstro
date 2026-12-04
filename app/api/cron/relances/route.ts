@@ -1,19 +1,18 @@
 // Relances WhatsApp automatiques (lib/relances/relances.ts), appelées toutes les heures par un
 // Cron Job Render. Protégées par CRON_SECRET (en-tête « Authorization: Bearer <secret> »).
 // - À chaque appel : bienvenue des nouveaux abonnés.
-// - À l'appel de 18 h heure de Paris seulement (Render planifie en UTC) : vérification des absences.
+// - À l'appel de 16 h 30 heure de Paris seulement : vérification des absences. Render planifie en
+//   UTC ; avec « 30 * * * * », un appel tombe chaque jour à 16 h 30 de Paris, heure d'été comme
+//   d'hiver. La fenêtre [16 h 30, 17 h 30[ ne contient qu'un appel horaire.
 //
-// RELANCES_DRY_RUN : simulation (décisions enregistrées en « dry_run », rien n'est envoyé) sauf si
-// la variable vaut exactement « false ».
-// RELANCES_ABSENCES_DEPUIS (YYYY-MM-DD) : mise en service. Les jours d'absence sont comptés à partir
-// de max(derniere_session, cette date) : aucun épisode n'est ignoré. Obligatoire en mode réel ;
-// absente en simulation, pas de règle de démarrage.
+// RELANCES_DRY_RUN : simulation des relances d'absence (décisions enregistrées en « dry_run », rien
+// n'est envoyé) sauf si la variable vaut exactement « false ». La bienvenue part toujours en réel.
 //
 // Paramètres de test (optionnels) :
 //   ?force=1             lance la vérification des absences quelle que soit l'heure
 //   ?eleve=<uuid>        ne traite que cet élève
-//   ?date=YYYY-MM-DD     jour simulé (Paris) : J+2, J+3 et reprise sans attendre
-//   ?dry=1               force la simulation, même si RELANCES_DRY_RUN=false
+//   ?date=YYYY-MM-DD     jour simulé (Paris) : J=2 et J=3 sans attendre
+//   ?dry=1               force la simulation des absences, même si RELANCES_DRY_RUN=false
 import { timingSafeEqual } from 'node:crypto'
 import { NextResponse, type NextRequest } from 'next/server'
 import { maintenantParis } from '@/lib/agora/planning'
@@ -23,7 +22,8 @@ import { createAdminClient } from '@/lib/supabase/admin'
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
 
-const HEURE_PARIS = 18
+// Vérification des absences : 16 h 30 heure de Paris (minutes depuis minuit)
+const DEBUT_VERIFICATION = 16 * 60 + 30
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 function autorise(req: NextRequest): boolean {
@@ -57,24 +57,16 @@ async function traiter(req: NextRequest) {
   const maintenant = maintenantParis()
   const heureParis = Math.floor(maintenant.minutes / 60)
   const dryRun = process.env.RELANCES_DRY_RUN !== 'false' || params.get('dry') === '1'
-  const verificationQuotidienne = heureParis === HEURE_PARIS || params.get('force') === '1'
+  const verificationQuotidienne =
+    (maintenant.minutes >= DEBUT_VERIFICATION && maintenant.minutes < DEBUT_VERIFICATION + 60) ||
+    params.get('force') === '1'
 
-  // Mise en service des relances d'absence : les épisodes commencés avant sont ignorés
-  const brut = process.env.RELANCES_ABSENCES_DEPUIS?.trim()
-  const absencesDepuis = brut && dateValide(brut) ? brut : null
-  if (!absencesDepuis) {
-    console.warn('[cron relances] RELANCES_ABSENCES_DEPUIS absente ou invalide (YYYY-MM-DD attendu)')
-  }
-
-  // Envoi réel : configuration complète exigée AVANT toute décision, pour ne jamais
-  // enregistrer une relance comme traitée alors qu'elle n'aurait pas pu partir
-  if (!dryRun) {
-    const manquantes = configurationManquante()
-    if (!absencesDepuis) manquantes.push('RELANCES_ABSENCES_DEPUIS (date YYYY-MM-DD)')
-    if (manquantes.length > 0) {
-      console.error('[cron relances] configuration manquante', manquantes)
-      return NextResponse.json({ erreur: `Configuration manquante : ${manquantes.join(', ')}` }, { status: 500 })
-    }
+  // Configuration complète exigée AVANT toute décision, même en simulation (la bienvenue part
+  // toujours en réel) : jamais de relance enregistrée comme traitée sans avoir pu partir
+  const manquantes = configurationManquante()
+  if (manquantes.length > 0) {
+    console.error('[cron relances] configuration manquante', manquantes)
+    return NextResponse.json({ erreur: `Configuration manquante : ${manquantes.join(', ')}` }, { status: 500 })
   }
 
   try {
@@ -83,7 +75,6 @@ async function traiter(req: NextRequest) {
       dryRun,
       verificationQuotidienne,
       eleveId,
-      absencesDepuis,
     })
     if (issue.occupe) return NextResponse.json({ ignore: 'traitement déjà en cours' })
     console.log(
