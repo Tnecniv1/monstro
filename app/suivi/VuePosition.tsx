@@ -6,8 +6,8 @@ import { chargerPositionAction } from './suiviActions'
 // étapes, « Bloqué depuis »), puis une ligne par élève : nom, inscription et
 // plan, 7 cases (pleine : étape franchie, date au survol), « N j » depuis le
 // dernier franchissement (rouge au-delà de 3 jours) ou « Terminé ».
-// Au-dessus de l'en-tête : taux de passage de chaque étape, sur tous les
-// inscrits depuis le début, dans la même grille.
+// Au-dessus de l'en-tête : taux de passage de chaque étape, sur les
+// inscrits du nouvel onboarding, dans la même grille.
 // Défile horizontalement sous 880 px.
 
 const ETAPES = ['Objectif', 'QCM de positionnement', 'Référent', 'Script #1', '1er entraînement', '1re session', '1er entraînement validé']

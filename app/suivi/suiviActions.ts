@@ -213,7 +213,8 @@ export async function chargerSituationAction(): Promise<Situation> {
 
 // ---------------------------------------------------------------------------
 // Vue Position : avancée des élèves dans les 7 premières étapes (rôle
-// etudiant, parcours_legacy non vrai, hors comptes fake, tous plans).
+// etudiant, parcours_legacy non vrai, hors comptes fake, plan autre que
+// 'gratuit', inscrits depuis la mise en ligne du nouvel onboarding).
 // Chaque étape est évaluée seule ; date de franchissement :
 // 1. Objectif : parcours_eleve.created_at (la plus ancienne) ;
 // 2. QCM de positionnement : parcours_eleve.positionnement_at ;
@@ -231,6 +232,9 @@ export async function chargerSituationAction(): Promise<Situation> {
 
 const ETAPES = 7
 const JOURS_TERMINE_VISIBLE = 7
+// Mise en ligne du nouvel onboarding : 06/11/2026 à 00:00, heure de Paris
+// (UTC+1 en novembre). Les inscrits d'avant n'y sont jamais passés.
+const POSITION_DEBUT_ONBOARDING = '2026-11-06T00:00:00+01:00'
 
 export type ElevePosition = {
   id: string
@@ -245,7 +249,7 @@ export type ElevePosition = {
 }
 
 // Taux de passage : population = mêmes filtres que la vue, sans celui de
-// l'étape 7 ancienne, tous les inscrits depuis le début. franchis[i] :
+// l'étape 7 ancienne. franchis[i] :
 // élèves ayant franchi l'étape i.
 export type TauxPassage = { inscrits: number; franchis: number[] }
 
@@ -349,9 +353,13 @@ export async function chargerPositionAction(): Promise<Position> {
       if (id) premiereSession.set(id, plusTot(premiereSession.get(id), s.date))
     }
 
+    const debutOnboarding = Date.parse(POSITION_DEBUT_ONBOARDING)
     const eleves: ElevePosition[] = []
     for (const p of profils) {
       if (fakes.has(p.id)) continue
+      // Hors nouvel onboarding : comptes gratuits (ou sans plan) et inscrits d'avant sa mise en ligne.
+      if (!p.plan || p.plan === 'gratuit') continue
+      if (!p.created_at || Date.parse(p.created_at) < debutOnboarding) continue
       const etapes = [
         objectif.get(p.id) ?? null,
         qcm.get(p.id) ?? null,
