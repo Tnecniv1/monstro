@@ -4,8 +4,13 @@
 // service role. Tous les calculs de date se font à l'heure de Paris.
 //
 // Décision quotidienne (une fois par jour, à 16 h 30), pour chaque élève :
-// 1. Boucle complète cette semaine (lundi–dimanche) → rien. Boucle complète : tous les messages
-//    prévus pour son profil sont partis (élève + référents, référents seuls, ou élève seul).
+// 1. Au plus une boucle par semaine (lundi–dimanche, Paris).
+//    - Boucle complète cette semaine → rien. Boucle complète : tous les messages prévus pour son
+//      profil sont partis (élève + référents, référents seuls, ou élève seul).
+//    - Boucle ouverte (message élève déjà parti cette semaine, référents prévus pas tous prévenus) :
+//      à J=2 d'une nouvelle pause, l'élève ne reçoit rien (saut enregistré, motif « boucle déjà
+//      ouverte cette semaine ») ; à J=3, les référents sont prévenus normalement (hors week-end).
+//      L'élève ne reçoit donc jamais deux messages dans la même semaine.
 // 2. J = jours depuis la dernière session (à défaut, depuis l'inscription).
 //    - J = 2 → message à l'élève, s'il est joignable (son numéro, sinon celui de son référent
 //      « moi ») ;
@@ -160,6 +165,11 @@ async function traiterEnvoi(
     variables: Record<string, string>
     /** Motif de ne pas envoyer, déjà connu (ex. rappels coupés). */
     ignore?: StatutIgnore
+    /**
+     * Saut voulu par la règle (ex. boucle déjà ouverte) : rien n'est envoyé, la ligne est
+     * enregistrée en « erreur » (« dry_run » en simulation) avec ce motif lisible dans `erreur`.
+     */
+    saut?: string
   },
 ): Promise<ResultatEnvoi> {
   const { supabase } = ctx
@@ -169,6 +179,22 @@ async function traiterEnvoi(
 
   // En simulation, tout est enregistré en « dry_run » (motif d'ignorance dans `erreur`) : ces
   // lignes ne bloquent jamais les vrais envois une fois le mode simulation désactivé.
+  if (m.saut) {
+    const { error } = await supabase.from('relance').insert({
+      eleve_id: m.eleveId,
+      referent_id: m.dest.referentId,
+      type: m.type,
+      episode_debut: m.episode,
+      statut: ctx.dryRun ? 'dry_run' : 'erreur',
+      erreur: m.saut,
+      modele: null,
+    })
+    if (error) {
+      if (error.code === '23505') return { destinataire: m.dest.nom, statut: 'deja_traite' }
+      throw new Error(`relance non enregistrée : ${error.message}`)
+    }
+    return { destinataire: m.dest.nom, statut: ctx.dryRun ? 'dry_run' : 'erreur', detail: m.saut }
+  }
   const statutInitial: StatutRelance = ctx.dryRun ? 'dry_run' : (ignore ?? 'erreur')
   const erreurInitiale = ctx.dryRun ? (ignore ?? null) : ignore ? null : MARQUE_ENVOI_EN_COURS
 
@@ -571,6 +597,21 @@ async function verifierEleve(
 
   // ── 2. J = 2 : message à l'élève ──
   if (j === 2) {
+    // Boucle déjà ouverte cette semaine : l'élève a eu son message, pas de second (règle 1)
+    if (elevePrevenu) {
+      const motif = 'boucle déjà ouverte cette semaine'
+      const envoi = await traiterEnvoi(ctx, {
+        eleveId: p.id,
+        type: 'relance_eleve',
+        episode,
+        dest: destEleve ?? { referentId: null, nom: 'élève', telephone: null },
+        modele: '',
+        variables: {},
+        saut: motif,
+      })
+      noter(ctx, { ...base, decision: 'rien', raison: `J=2, ${motif} (${origine})`, envois: [envoi] })
+      return
+    }
     const v = versionSuivante(
       lignes.filter((l) => l.type === 'relance_eleve'),
       MODELES_ELEVE,
