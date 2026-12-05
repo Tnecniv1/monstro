@@ -50,6 +50,7 @@ type StatutIgnore =
   | 'ignore_mode_sms'
   | 'ignore_numero_parent'
   | 'ignore_desactive_par_eleve'
+  | 'ignore_boucle_recente'
 export type StatutRelance = 'envoye' | 'erreur' | 'dry_run' | StatutIgnore
 
 type LigneRelance = {
@@ -166,8 +167,10 @@ async function traiterEnvoi(
     /** Motif de ne pas envoyer, déjà connu (ex. rappels coupés). */
     ignore?: StatutIgnore
     /**
-     * Saut voulu par la règle (ex. boucle déjà ouverte) : rien n'est envoyé, la ligne est
-     * enregistrée en « erreur » (« dry_run » en simulation) avec ce motif lisible dans `erreur`.
+     * Saut voulu par la règle 1 (boucle déjà ouverte cette semaine) : rien n'est envoyé, la ligne
+     * est enregistrée en « ignore_boucle_recente » (« dry_run » en simulation) avec ce motif
+     * lisible dans `erreur`. Ni l'un ni l'autre ne compte comme parti (estParti) : ni pour la
+     * boucle, ni pour la rotation.
      */
     saut?: string
   },
@@ -185,7 +188,7 @@ async function traiterEnvoi(
       referent_id: m.dest.referentId,
       type: m.type,
       episode_debut: m.episode,
-      statut: ctx.dryRun ? 'dry_run' : 'erreur',
+      statut: ctx.dryRun ? 'dry_run' : 'ignore_boucle_recente',
       erreur: m.saut,
       modele: null,
     })
@@ -193,7 +196,7 @@ async function traiterEnvoi(
       if (error.code === '23505') return { destinataire: m.dest.nom, statut: 'deja_traite' }
       throw new Error(`relance non enregistrée : ${error.message}`)
     }
-    return { destinataire: m.dest.nom, statut: ctx.dryRun ? 'dry_run' : 'erreur', detail: m.saut }
+    return { destinataire: m.dest.nom, statut: ctx.dryRun ? 'dry_run' : 'ignore_boucle_recente', detail: m.saut }
   }
   const statutInitial: StatutRelance = ctx.dryRun ? 'dry_run' : (ignore ?? 'erreur')
   const erreurInitiale = ctx.dryRun ? (ignore ?? null) : ignore ? null : MARQUE_ENVOI_EN_COURS
