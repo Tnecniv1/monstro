@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic'
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
 import { useFilQuestions } from '../../forum/FilQuestions'
+import { ajouterPhotos } from '../../forum/PhotosMessage'
 import { TICKET_COLUMNS } from '../../forum/types'
 import AnneauPixels from './AnneauPixels'
 import { useBarreExercice } from './BarreExerciceProvider'
@@ -89,11 +90,11 @@ export default function EcranExercice({
   const anneauRef = useRef<HTMLButtonElement>(null)
   const plusRef = useRef<HTMLButtonElement>(null)
   const fichierRef = useRef<HTMLInputElement>(null)
-  // Menu de suivi (+), photo jointe au champ, grille des pixels.
+  // Menu de suivi (+), photos jointes au champ, grille des pixels.
   const [menu, setMenu] = useState(false)
   // Fermeture du menu demandée par le + (erreurs modifiées enregistrées d'abord).
   const fermerMenu = useRef<() => void>(() => setMenu(false))
-  const [photo, setPhoto] = useState<File | null>(null)
+  const [photos, setPhotos] = useState<File[]>([])
   const [erreurPhoto, setErreurPhoto] = useState<string | null>(null)
   const [grille, setGrille] = useState<{ origine: Origine; celebration: Celebration | null } | null>(null)
   // Nouvelle version : l'historique de la barre latérale est relu.
@@ -221,15 +222,12 @@ export default function EcranExercice({
     fichierRef.current?.click()
   }
 
+  // Les photos choisies s'ajoutent aux précédentes (MAX_PHOTOS au plus).
   function photoChoisie(e: React.ChangeEvent<HTMLInputElement>) {
-    const fichier = e.target.files?.[0] ?? null
+    const { photos: suivantes, erreur } = ajouterPhotos(photos, e.target.files)
     e.target.value = ''
-    if (!fichier) return
-    if (!fichier.type.startsWith('image/')) {
-      setErreurPhoto('Choisis une image.')
-      return
-    }
-    setPhoto(fichier)
+    setPhotos(suivantes)
+    setErreurPhoto(erreur)
   }
 
   // Correction : pour un exercice en cours ou passé (en lecture, ouvert sur
@@ -375,8 +373,11 @@ export default function EcranExercice({
                   exercice={affiche}
                   userId={userId}
                   fil={fil}
-                  image={photo}
-                  onImage={setPhoto}
+                  images={photos}
+                  onImages={(p) => {
+                    setPhotos(p)
+                    setErreurPhoto(null)
+                  }}
                   plusRef={plusRef}
                   // + : suivi de l'entraînement en cours ; exercice pas encore
                   // commencé : Suggestion.
@@ -384,7 +385,7 @@ export default function EcranExercice({
                 />
               </>
             )}
-            <input ref={fichierRef} type="file" accept="image/*" onChange={photoChoisie} className="hidden" />
+            <input ref={fichierRef} type="file" accept="image/*" multiple onChange={photoChoisie} className="hidden" />
           </div>
         </div>
       )}

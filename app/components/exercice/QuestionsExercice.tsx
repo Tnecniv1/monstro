@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import MathText from '../MathText'
 import { FilQuestion, type FilQuestions } from '../../forum/FilQuestions'
+import { photosMessage, PhotosMessage } from '../../forum/PhotosMessage'
 import type { ForumMessage, ForumTicket } from '../../forum/types'
 
 // Questions posées sur l'exercice (sujet Problème, feuille + numéro), sous
@@ -185,12 +186,7 @@ function Message({ message }: { message: ForumMessage }) {
       <div className="whitespace-pre-wrap break-words text-[15px] leading-[22px] text-[#1E2233]">
         <MathText text={message.contenu} />
       </div>
-      {message.image_url && (
-        <a href={message.image_url} target="_blank" rel="noopener noreferrer" className="block">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={message.image_url} alt="" className="max-h-72 rounded-[10px] bg-[#EEEEF1] object-contain" />
-        </a>
-      )}
+      <PhotosMessage urls={photosMessage(message)} imageClassName="max-h-72 rounded-[10px] bg-[#EEEEF1] object-contain" />
     </div>
   )
 }

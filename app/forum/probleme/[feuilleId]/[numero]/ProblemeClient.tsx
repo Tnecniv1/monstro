@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { getSignedPdfUrl } from '@/lib/getSignedPdfUrl'
 import MathText from '../../../../components/MathText'
 import { FilQuestion, poserQuestionProbleme, useFilQuestions } from '../../../FilQuestions'
+import { ajouterPhotos, ApercuPhotos } from '../../../PhotosMessage'
 import { TICKET_COLUMNS } from '../../../types'
 
 interface Props {
@@ -29,8 +30,8 @@ export default function ProblemeClient({ feuille, numero, userId, isAdmin }: Pro
         .eq('numero_exercice', numero)
         .order('created_at', { ascending: false }),
   })
-  function poserQuestion(texte: string, imageFile: File | null): Promise<string | null> {
-    return poserQuestionProbleme(fil, { feuilleId: feuille.id, feuilleTitre: feuille.titre, numero, userId }, texte, imageFile)
+  function poserQuestion(texte: string, images: File[]): Promise<string | null> {
+    return poserQuestionProbleme(fil, { feuilleId: feuille.id, feuilleTitre: feuille.titre, numero, userId }, texte, images)
   }
 
   const nb = fil.tickets.length
@@ -103,27 +104,27 @@ function BlocQuestion({
 }: {
   bloque: boolean
   pret: boolean
-  onEnvoyer: (texte: string, image: File | null) => Promise<string | null>
+  onEnvoyer: (texte: string, images: File[]) => Promise<string | null>
 }) {
   const [texte, setTexte] = useState('')
-  const [image, setImage] = useState<File | null>(null)
-  const [apercu, setApercu] = useState<string | null>(null)
+  const [images, setImages] = useState<File[]>([])
   const [envoi, setEnvoi] = useState(false)
   const [erreur, setErreur] = useState<string | null>(null)
   const fichierRef = useRef<HTMLInputElement>(null)
 
   const desactive = bloque || !pret || envoi
 
+  // Les photos choisies s'ajoutent aux précédentes (MAX_PHOTOS au plus).
   function choisirImage(e: React.ChangeEvent<HTMLInputElement>) {
-    const f = e.target.files?.[0] ?? null
-    setImage(f)
-    setApercu(f ? URL.createObjectURL(f) : null)
+    const { photos, erreur } = ajouterPhotos(images, e.target.files)
+    e.target.value = ''
+    setImages(photos)
+    setErreur(erreur)
   }
 
-  function retirerImage() {
-    setImage(null)
-    setApercu(null)
-    if (fichierRef.current) fichierRef.current.value = ''
+  function retirerImage(index: number) {
+    setImages((prev) => prev.filter((_, i) => i !== index))
+    setErreur(null)
   }
 
   async function envoyer() {
@@ -131,14 +132,14 @@ function BlocQuestion({
     if (!t || desactive) return
     setEnvoi(true)
     setErreur(null)
-    const err = await onEnvoyer(t, image)
+    const err = await onEnvoyer(t, images)
     setEnvoi(false)
     if (err) {
       setErreur(err)
       return
     }
     setTexte('')
-    retirerImage()
+    setImages([])
   }
 
   return (
@@ -160,20 +161,7 @@ function BlocQuestion({
         </div>
       )}
 
-      {apercu && (
-        <div className="relative inline-block">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={apercu} alt="" className="max-h-32 rounded-lg border border-border" />
-          <button
-            type="button"
-            onClick={retirerImage}
-            aria-label="Retirer la photo"
-            className="absolute -right-2 -top-2 flex h-6 w-6 items-center justify-center rounded-full border border-border bg-surface text-xs text-text-muted hover:text-text-secondary"
-          >
-            ×
-          </button>
-        </div>
-      )}
+      <ApercuPhotos fichiers={images} onRetirer={retirerImage} disabled={envoi} className="pt-2" />
 
       {erreur && <p className="text-sm text-danger">{erreur}</p>}
 
@@ -188,8 +176,8 @@ function BlocQuestion({
             <circle cx="8.5" cy="8.5" r="1.5" />
             <polyline points="21 15 16 10 5 21" />
           </svg>
-          Ajouter une photo
-          <input ref={fichierRef} type="file" accept="image/*" onChange={choisirImage} disabled={desactive} className="hidden" />
+          Ajouter des photos
+          <input ref={fichierRef} type="file" accept="image/*" multiple onChange={choisirImage} disabled={desactive} className="hidden" />
         </label>
 
         <button

@@ -7,6 +7,7 @@ import Composer from './Composer'
 import ExerciceQuestion from './ExerciceQuestion'
 import { useFilQuestions, type FilQuestions } from './FilQuestions'
 import KebabMenu, { type KebabItem } from './KebabMenu'
+import { photosMessage, PhotosMessage } from './PhotosMessage'
 import { SUJET_LABEL, TICKET_COLUMNS } from './types'
 import type { Feuille, ForumMessage, ForumTicket } from './types'
 
@@ -298,10 +299,10 @@ function Conversation({
     if (el) el.scrollTop = el.scrollHeight
   }, [messages.length])
 
-  async function envoyer(texte: string, image: File | null): Promise<boolean> {
+  async function envoyer(texte: string, images: File[]): Promise<boolean> {
     setEnvoi(true)
     setErreur(null)
-    const err = await fil.repondre(ticket.id, texte, image)
+    const err = await fil.repondre(ticket.id, texte, images)
     setEnvoi(false)
     setErreur(err)
     return err === null
@@ -442,12 +443,7 @@ function Bulle({
         }`}
       >
         {auteur && <p className="text-xs font-bold text-[#6D28D9]">{pseudo(auteur)}</p>}
-        {m.image_url && (
-          <a href={m.image_url} target="_blank" rel="noopener noreferrer" className="mb-1 block">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={m.image_url} alt="" className="max-h-72 rounded-xl" />
-          </a>
-        )}
+        <PhotosMessage urls={photosMessage(m)} className="mb-1" imageClassName="max-h-72 rounded-xl" />
         <div className="whitespace-pre-wrap break-words text-[15px] leading-[21px] text-[#1E2233]">
           <MathText text={m.contenu} />
         </div>

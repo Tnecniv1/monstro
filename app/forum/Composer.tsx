@@ -2,12 +2,13 @@
 
 import { useLayoutEffect, useRef, useState } from 'react'
 import MathText from '../components/MathText'
+import { ajouterPhotos, ApercuPhotos } from './PhotosMessage'
 
 interface Props {
   sending: boolean
   error: string | null
   // Renvoie true si l'envoi a réussi (le champ est alors vidé).
-  onSend: (texte: string, image: File | null) => Promise<boolean>
+  onSend: (texte: string, images: File[]) => Promise<boolean>
   placeholder?: string
   // 'barre' : barre fixée en bas d'une conversation (par défaut) ;
   // 'fil' : champ sous une question du fil (hauteur 44 px, rayon 10 px).
@@ -30,8 +31,8 @@ export default function Composer({
 }: Props) {
   const fil = variante === 'fil'
   const [input, setInput] = useState('')
-  const [imageFile, setImageFile] = useState<File | null>(null)
-  const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null)
+  const [images, setImages] = useState<File[]>([])
+  const [erreurPhotos, setErreurPhotos] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
@@ -49,25 +50,33 @@ export default function Composer({
     el.style.overflowY = contenu + bordures > HAUTEUR_MAX_PX ? 'auto' : 'hidden'
   }, [input])
 
+  // Les photos choisies s'ajoutent aux précédentes (MAX_PHOTOS au plus).
+  // Champ vidé : la même photo peut être rechoisie.
   function handleImageChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0] ?? null
-    setImageFile(file)
-    setImagePreviewUrl(file ? URL.createObjectURL(file) : null)
+    const { photos, erreur } = ajouterPhotos(images, e.target.files)
+    e.target.value = ''
+    setImages(photos)
+    setErreurPhotos(erreur)
   }
 
-  function clearImage() {
-    setImageFile(null)
-    setImagePreviewUrl(null)
+  function retirerImage(index: number) {
+    setImages((prev) => prev.filter((_, i) => i !== index))
+    setErreurPhotos(null)
+  }
+
+  function clearImages() {
+    setImages([])
+    setErreurPhotos(null)
     if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
   async function envoyer() {
     const texte = input.trim()
     if (!texte || sending) return
-    const ok = await onSend(texte, imageFile)
+    const ok = await onSend(texte, images)
     if (ok) {
       setInput('')
-      clearImage()
+      clearImages()
       // Après le rendu qui réactive le champ (désactivé pendant l'envoi).
       requestAnimationFrame(() => textareaRef.current?.focus())
     }
@@ -90,21 +99,9 @@ export default function Composer({
         </div>
       )}
 
-      {imagePreviewUrl && (
-        <div className="relative mb-2 inline-block">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={imagePreviewUrl} alt="" className="max-h-24 rounded-lg border border-border" />
-          <button
-            type="button"
-            onClick={clearImage}
-            aria-label="Retirer l'image"
-            className="absolute -right-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full border border-border bg-surface text-xs text-text-muted hover:text-text-secondary transition-colors"
-          >
-            ×
-          </button>
-        </div>
-      )}
+      <ApercuPhotos fichiers={images} onRetirer={retirerImage} disabled={sending} className="mb-2 pr-2 pt-2" />
 
+      {erreurPhotos && <p className="mb-2 text-xs text-danger">{erreurPhotos}</p>}
       {error && <p className="mb-2 text-xs text-danger">{error}</p>}
 
       <div className="flex items-end gap-2">
@@ -124,6 +121,7 @@ export default function Composer({
             ref={fileInputRef}
             type="file"
             accept="image/*"
+            multiple
             onChange={handleImageChange}
             disabled={sending}
             className="hidden"

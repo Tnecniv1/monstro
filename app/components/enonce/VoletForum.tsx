@@ -5,6 +5,7 @@ import type { ExerciceEnCours } from '@/lib/exerciceEnCours'
 import MathText from '../MathText'
 import Composer from '../../forum/Composer'
 import { poserQuestionProbleme, useFilQuestions, type FilQuestions } from '../../forum/FilQuestions'
+import { photosMessage, PhotosMessage } from '../../forum/PhotosMessage'
 import { formatHeure, jourParis, libelleJour } from '../../forum/relativeTime'
 import { TICKET_COLUMNS } from '../../forum/types'
 import type { ForumTicket } from '../../forum/types'
@@ -85,12 +86,12 @@ export default function VoletForum({ exercice, userId }: { exercice: ExerciceEnC
   const barreNouvelle = (
     <BarreEnvoi
       placeholder="Écrire ta question…"
-      onEnvoyer={(texte, image) =>
+      onEnvoyer={(texte, images) =>
         poserQuestionProbleme(
           fil,
           { feuilleId: exercice.feuilleId, feuilleTitre: exercice.titre, numero: exercice.exo, userId },
           texte,
-          image
+          images
         )
       }
     />
@@ -243,17 +244,12 @@ function Fil({ ticket, fil, userId }: { ticket: ForumTicket; fil: FilQuestions; 
                 <div className="whitespace-pre-wrap break-words">
                   <MathText text={m.contenu} />
                 </div>
-                {m.image_url && (
-                  <button
-                    type="button"
-                    onClick={() => setImageAgrandie(m.image_url)}
-                    aria-label="Agrandir l'image"
-                    className="mt-2 block"
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={m.image_url} alt="" className="max-h-56 rounded-lg object-contain" />
-                  </button>
-                )}
+                <PhotosMessage
+                  urls={photosMessage(m)}
+                  className="mt-2"
+                  imageClassName="max-h-56 rounded-lg object-contain"
+                  onAgrandir={setImageAgrandie}
+                />
               </div>
               <p className="mt-1 px-1 text-[11px] text-text-muted">
                 {nom}
@@ -286,7 +282,7 @@ function BarreReponse({ ticket, fil }: { ticket: ForumTicket; fil: FilQuestions 
     <BarreEnvoi
       key={ticket.id}
       placeholder="Écrire un message…"
-      onEnvoyer={(texte, image) => fil.repondre(ticket.id, texte, image)}
+      onEnvoyer={(texte, images) => fil.repondre(ticket.id, texte, images)}
     />
   )
 }
@@ -298,15 +294,15 @@ function BarreEnvoi({
   onEnvoyer,
 }: {
   placeholder: string
-  onEnvoyer: (texte: string, image: File | null) => Promise<string | null>
+  onEnvoyer: (texte: string, images: File[]) => Promise<string | null>
 }) {
   const [envoi, setEnvoi] = useState(false)
   const [erreur, setErreur] = useState<string | null>(null)
 
-  async function envoyer(texte: string, image: File | null): Promise<boolean> {
+  async function envoyer(texte: string, images: File[]): Promise<boolean> {
     setEnvoi(true)
     setErreur(null)
-    const err = await onEnvoyer(texte, image)
+    const err = await onEnvoyer(texte, images)
     setEnvoi(false)
     setErreur(err)
     return err === null

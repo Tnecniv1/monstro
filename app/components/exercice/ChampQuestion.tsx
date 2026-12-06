@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import MathText from '../MathText'
 import { poserQuestionProbleme, type FilQuestions } from '../../forum/FilQuestions'
+import { ApercuPhotos } from '../../forum/PhotosMessage'
 import type { ExerciceAffiche } from './donnees'
 
 // Champ de question de l'écran Exercice, façon Claude : boîte blanche
@@ -15,8 +16,8 @@ import type { ExerciceAffiche } from './donnees'
 // + : gris sans session, violet dès qu'une session existe ; onPlus absent
 // (mode lecture) : pas de +. Ordinateur : Entrée envoie, Maj+Entrée va à la
 // ligne ; écran tactile : envoi par le bouton.
-// Photo : choisie depuis le menu du + (« Envoyer une photo »), tenue par
-// l'écran (image / onImage) ; aperçu dans la boîte, envoyée avec le texte.
+// Photos : choisies depuis le menu du + (« Envoyer une photo »), tenues par
+// l'écran (images / onImages) ; aperçu dans la boîte, envoyées avec le texte.
 
 const HAUTEUR_MAX_PX = 200
 
@@ -26,8 +27,8 @@ export default function ChampQuestion({
   fil,
   onPlus,
   plusRef,
-  image = null,
-  onImage,
+  images = [],
+  onImages,
   placeholder = 'Pose ta question à Vincent…',
 }: {
   exercice: ExerciceAffiche
@@ -36,27 +37,20 @@ export default function ChampQuestion({
   onPlus?: () => void
   // Le + (le menu de suivi s'ancre au-dessus et l'ignore au clic extérieur).
   plusRef?: React.RefObject<HTMLButtonElement>
-  image?: File | null
-  onImage?: (image: File | null) => void
+  images?: File[]
+  onImages?: (images: File[]) => void
   placeholder?: string
 }) {
   const [texte, setTexte] = useState('')
   const [envoi, setEnvoi] = useState(false)
   const [erreur, setErreur] = useState<string | null>(null)
   const champ = useRef<HTMLTextAreaElement>(null)
-  const [apercu, setApercu] = useState<string | null>(null)
-
-  // Aperçu de la photo jointe (URL locale libérée au changement).
+  // Photo ajoutée : retour au champ.
+  const nbPhotos = useRef(images.length)
   useEffect(() => {
-    if (!image) {
-      setApercu(null)
-      return
-    }
-    const url = URL.createObjectURL(image)
-    setApercu(url)
-    requestAnimationFrame(() => champ.current?.focus())
-    return () => URL.revokeObjectURL(url)
-  }, [image])
+    if (images.length > nbPhotos.current) requestAnimationFrame(() => champ.current?.focus())
+    nbPhotos.current = images.length
+  }, [images])
 
   // Le champ grandit avec le texte jusqu'à HAUTEUR_MAX_PX, puis défile.
   useLayoutEffect(() => {
@@ -77,18 +71,18 @@ export default function ChampQuestion({
     setEnvoi(true)
     setErreur(null)
     const err = maQuestion
-      ? await fil.repondre(maQuestion.id, t, image)
+      ? await fil.repondre(maQuestion.id, t, images)
       : await poserQuestionProbleme(
           fil,
           { feuilleId: exercice.feuilleId, feuilleTitre: exercice.titreFeuille, numero: exercice.exo, userId },
           t,
-          image,
+          images,
         )
     setEnvoi(false)
     setErreur(err)
     if (err === null) {
       setTexte('')
-      onImage?.(null)
+      onImages?.([])
       requestAnimationFrame(() => champ.current?.focus())
     }
   }
@@ -114,21 +108,12 @@ export default function ChampQuestion({
           if (e.target === e.currentTarget) champ.current?.focus()
         }}
       >
-        {apercu && (
-          <div className="relative mb-2 ml-1 inline-block">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={apercu} alt="Photo jointe" className="max-h-24 rounded-[10px] border border-[#ECECEF]" />
-            <button
-              type="button"
-              onClick={() => onImage?.(null)}
-              disabled={envoi}
-              aria-label="Retirer la photo"
-              className="absolute -right-2 -top-2 flex h-6 w-6 items-center justify-center rounded-full border border-[#ECECEF] bg-white text-xs text-[#6B6D80] hover:text-[#1E2233]"
-            >
-              ×
-            </button>
-          </div>
-        )}
+        <ApercuPhotos
+          fichiers={images}
+          onRetirer={(i) => onImages?.(images.filter((_, j) => j !== i))}
+          disabled={envoi}
+          className="mb-2 ml-1 pr-2 pt-2"
+        />
         <textarea
           ref={champ}
           value={texte}

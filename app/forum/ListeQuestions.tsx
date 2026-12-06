@@ -7,6 +7,7 @@ import Composer from './Composer'
 import ExerciceQuestion from './ExerciceQuestion'
 import { useFilQuestions, type FilQuestions } from './FilQuestions'
 import KebabMenu, { type KebabItem } from './KebabMenu'
+import { photosMessage, PhotosMessage } from './PhotosMessage'
 import { formatRelative } from './relativeTime'
 import { SUJET_LABEL, TICKET_COLUMNS } from './types'
 import type { Feuille, ForumMessage, ForumTicket } from './types'
@@ -107,12 +108,11 @@ function Contenu({ message }: { message: ForumMessage }) {
       <div className="whitespace-pre-wrap break-words text-sm leading-relaxed text-[#1E2233]">
         <MathText text={message.contenu} />
       </div>
-      {message.image_url && (
-        <a href={message.image_url} target="_blank" rel="noopener noreferrer" className="mt-2 block">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={message.image_url} alt="" className="max-h-72 rounded-lg border border-[#ECECEF] object-contain" />
-        </a>
-      )}
+      <PhotosMessage
+        urls={photosMessage(message)}
+        className="mt-2"
+        imageClassName="max-h-72 rounded-lg border border-[#ECECEF] object-contain"
+      />
     </>
   )
 }
@@ -151,10 +151,10 @@ function LigneQuestion({
   const estAuteur = ticket.user_id === userId
   const zoneId = `question-${ticket.id}`
 
-  async function envoyer(texte: string, image: File | null): Promise<boolean> {
+  async function envoyer(texte: string, images: File[]): Promise<boolean> {
     setEnvoi(true)
     setErreur(null)
-    const err = await fil.repondre(ticket.id, texte, image)
+    const err = await fil.repondre(ticket.id, texte, images)
     setEnvoi(false)
     setErreur(err)
     if (err === null) onRepondu()

@@ -101,6 +101,9 @@ export type ForumMessage = {
   ticket_id: string
   user_id: string
   contenu: string
+  // Première photo (seule colonne écrite par l'app mobile 3.2.0).
   image_url: string | null
+  // Toutes les photos ; lire via photosMessage (PhotosMessage.tsx).
+  image_urls: string[] | null
   created_at: string
 }

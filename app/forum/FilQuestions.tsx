@@ -10,11 +10,12 @@ import { formatRelative } from './relativeTime'
 import { TICKET_COLUMNS, titreQuestionProbleme } from './types'
 import type { ForumMessage, ForumTicket } from './types'
 import { friendlyTicketError } from './NouveauTicketModal'
+import { colonnesPhotos, photosMessage, PhotosMessage } from './PhotosMessage'
 
 // Fil de questions-réponses, partagé par la page d'un problème et la page
 // d'une question : chargement, lecture, réponses, résolution, suppression.
 
-export const MESSAGE_COLUMNS = 'id, ticket_id, user_id, contenu, image_url, created_at'
+export const MESSAGE_COLUMNS = 'id, ticket_id, user_id, contenu, image_url, image_urls, created_at'
 
 type SupabaseClient = ReturnType<typeof createClient>
 
@@ -95,12 +96,19 @@ export function useFilQuestions({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cle])
 
-  async function televerserImage(ticketId: string, imageFile: File): Promise<string> {
-    const ext = imageFile.name.split('.').pop()
-    const path = `${ticketId}/${userId}-${Date.now()}.${ext}`
-    const { error } = await supabase.storage.from('forum-images').upload(path, imageFile)
-    if (error) throw new Error(error.message)
-    return supabase.storage.from('forum-images').getPublicUrl(path).data.publicUrl
+  // Téléversement en parallèle ; l'index évite deux noms identiques dans la
+  // même milliseconde. URLs dans l'ordre des fichiers.
+  async function televerserImages(ticketId: string, images: File[]): Promise<string[]> {
+    const debut = Date.now()
+    return Promise.all(
+      images.map(async (image, i) => {
+        const ext = image.name.split('.').pop()
+        const path = `${ticketId}/${userId}-${debut}-${i}.${ext}`
+        const { error } = await supabase.storage.from('forum-images').upload(path, image)
+        if (error) throw new Error(error.message)
+        return supabase.storage.from('forum-images').getPublicUrl(path).data.publicUrl
+      })
+    )
   }
 
   // Question créée ailleurs (bloc « Bloqué ? ») : ajoutée en tête du fil.
@@ -111,16 +119,16 @@ export function useFilQuestions({
     marquerLus([ticket.id])
   }
 
-  async function repondre(ticketId: string, texte: string, imageFile: File | null): Promise<string | null> {
-    let imageUrl: string | null = null
+  async function repondre(ticketId: string, texte: string, images: File[]): Promise<string | null> {
+    let urls: string[]
     try {
-      if (imageFile) imageUrl = await televerserImage(ticketId, imageFile)
+      urls = await televerserImages(ticketId, images)
     } catch (e) {
       return (e as Error).message
     }
     const { data: message, error } = await supabase
       .from('forum_messages')
-      .insert({ ticket_id: ticketId, user_id: userId, contenu: texte, image_url: imageUrl })
+      .insert({ ticket_id: ticketId, user_id: userId, contenu: texte, ...colonnesPhotos(urls) })
       .select(MESSAGE_COLUMNS)
       .single()
     if (error || !message) return error?.message ?? "Erreur lors de l'envoi du message."
@@ -192,7 +200,7 @@ export function useFilQuestions({
     messages,
     auteurs,
     loading,
-    televerserImage,
+    televerserImages,
     ajouterQuestion,
     repondre,
     supprimerQuestion,
@@ -212,7 +220,7 @@ export async function poserQuestionProbleme(
   fil: FilQuestions,
   { feuilleId, feuilleTitre, numero, userId }: { feuilleId: string; feuilleTitre: string; numero: number; userId: string },
   texte: string,
-  imageFile: File | null
+  images: File[]
 ): Promise<string | null> {
   const { supabase } = fil
   const { data: ticket, error: ticketError } = await supabase
@@ -230,16 +238,16 @@ export async function poserQuestionProbleme(
     .single()
   if (ticketError || !ticket) return friendlyTicketError(ticketError?.message)
 
-  let imageUrl: string | null = null
+  let urls: string[]
   try {
-    if (imageFile) imageUrl = await fil.televerserImage(ticket.id, imageFile)
+    urls = await fil.televerserImages(ticket.id, images)
   } catch (e) {
     return (e as Error).message
   }
 
   const { data: message, error: messageError } = await supabase
     .from('forum_messages')
-    .insert({ ticket_id: ticket.id, user_id: userId, contenu: texte, image_url: imageUrl })
+    .insert({ ticket_id: ticket.id, user_id: userId, contenu: texte, ...colonnesPhotos(urls) })
     .select(MESSAGE_COLUMNS)
     .single()
   if (messageError || !message) return messageError?.message ?? "Erreur lors de l'envoi de la question."
@@ -279,12 +287,11 @@ function Contenu({ message }: { message: ForumMessage }) {
       <div className="whitespace-pre-wrap break-words text-sm leading-relaxed text-text-primary">
         <MathText text={message.contenu} />
       </div>
-      {message.image_url && (
-        <a href={message.image_url} target="_blank" rel="noopener noreferrer" className="mt-2 block">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={message.image_url} alt="" className="max-h-72 rounded-lg border border-border object-contain" />
-        </a>
-      )}
+      <PhotosMessage
+        urls={photosMessage(message)}
+        className="mt-2"
+        imageClassName="max-h-72 rounded-lg border border-border object-contain"
+      />
     </>
   )
 }
@@ -316,10 +323,10 @@ export function FilQuestion({
   const auteur = fil.auteurs.get(ticket.user_id)
   const estAuteur = ticket.user_id === userId
 
-  async function envoyer(texte: string, image: File | null): Promise<boolean> {
+  async function envoyer(texte: string, images: File[]): Promise<boolean> {
     setEnvoi(true)
     setErreur(null)
-    const err = await fil.repondre(ticket.id, texte, image)
+    const err = await fil.repondre(ticket.id, texte, images)
     setEnvoi(false)
     setErreur(err)
     return err === null
