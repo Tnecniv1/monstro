@@ -2,7 +2,8 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import TableauHistorique, { type EntHistorique } from './TableauHistorique'
-import TableauParcours from './TableauParcours'
+import FriseParcours from './FriseParcours'
+import { construireFrise } from './frise'
 import { chargerParcoursEleve } from '@/lib/parcours/charger'
 import { calculerProgression } from '@/lib/parcours/progression'
 import GraphiqueConcentration, { type SessionRaw } from './GraphiqueConcentration'
@@ -73,7 +74,7 @@ export default async function ParcoursPage() {
 
   const erreurs = (erreursRaw ?? []) as unknown as ErreurRaw[]
 
-  // Parcours assigné : tableau « Parcours » (étapes) au lieu de l'Historique.
+  // Parcours assigné : frise « Parcours » (étapes) au lieu de l'Historique.
   const parcours = await chargerParcoursEleve(supabase, user.id).catch((e: Error) => {
     console.error('[parcours] chargement du parcours', e.message)
     return null
@@ -88,13 +89,8 @@ export default async function ParcoursPage() {
         <h1 className="text-2xl font-bold text-text-primary">Parcours</h1>
 
         {parcours && progression ? (
-          /* Section Parcours (élève qui a un parcours) */
-          <section className="space-y-3 bg-surface border border-border rounded-2xl p-5">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-text-muted">
-              Parcours
-            </h2>
-            <TableauParcours parcours={parcours} progression={progression} historique={historique} />
-          </section>
+          /* Section Parcours (élève qui a un parcours) : frise verticale */
+          <FriseParcours frise={construireFrise(parcours, progression, historique)} />
         ) : (
           /* Section Historique */
           <section className="space-y-3 bg-surface border border-border rounded-2xl p-5">
