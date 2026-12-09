@@ -47,7 +47,6 @@ export default function PanneauEnonce({
   const [pleinEcran, setPleinEcran] = useState(false)
   // Exercice en texte : « Voir la feuille entière » bascule sur le PDF.
   const [feuilleEntiere, setFeuilleEntiere] = useState(false)
-  const [page, setPage] = useState(1)
   const [decalage, setDecalage] = useState(0)
   const departY = useRef<number | null>(null)
 
@@ -61,14 +60,18 @@ export default function PanneauEnonce({
   // Pas de PDF chargé tant que l'exercice est affiché en texte ; un PDF déjà
   // affiché reste chargé pendant le volet Forum.
   const url = modeTexte ? null : urlPdf
-  const { doc: docCharge, erreur, reessayer } = useDocumentPdf(url)
-  // useDocumentPdf garde le dernier document quand url passe à null.
-  const doc = url ? docCharge : null
+  // Chargé seulement quand on l'affiche (la correction à son ouverture),
+  // détruit à la fermeture du panneau.
+  const { doc, erreur, reessayer } = useDocumentPdf(url)
   const nbPages = doc?.numPages ?? null
   const correctionDisponible = exercice.correctionUrl !== null || exercice.correctionHtml !== null
-
-  // Changement de document : retour à la page 1.
-  useEffect(() => setPage(1), [url])
+  // Page lue dans le document affiché (légende, plein écran) ; un autre
+  // document s'ouvre en haut.
+  const [pageLue, setPageLue] = useState<{ url: string; numero: number } | null>(null)
+  const page = url !== null && pageLue?.url === url ? Math.min(pageLue.numero, nbPages ?? Infinity) : 1
+  function allerPage(numero: number) {
+    if (url) setPageLue({ url, numero })
+  }
 
   // Pas de défilement de la page derrière le panneau.
   useEffect(() => {
@@ -90,7 +93,9 @@ export default function PanneauEnonce({
     return () => window.removeEventListener('keydown', touche)
   }, [pleinEcran, onFermer])
 
-  const surPageVisible = useCallback((p: number) => setPage(p), [])
+  const surPageVisible = useCallback((p: number) => {
+    if (url) setPageLue({ url, numero: p })
+  }, [url])
 
   function reprendre() {
     onFermer()
@@ -174,7 +179,7 @@ export default function PanneauEnonce({
         >
           <button
             type="button"
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            onClick={() => allerPage(Math.max(1, page - 1))}
             disabled={page <= 1}
             aria-label="Page précédente"
             className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-30"
@@ -186,7 +191,7 @@ export default function PanneauEnonce({
           </span>
           <button
             type="button"
-            onClick={() => setPage((p) => (nbPages ? Math.min(nbPages, p + 1) : p))}
+            onClick={() => nbPages && allerPage(Math.min(nbPages, page + 1))}
             disabled={!nbPages || page >= nbPages}
             aria-label="Page suivante"
             className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-30"
