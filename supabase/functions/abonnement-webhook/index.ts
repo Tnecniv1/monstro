@@ -17,23 +17,6 @@ const supabase = createClient(
 // Jetons ADN crédités à chaque facture d'abonnement payée
 const JETONS_PAR_FACTURE = 12;
 
-// Hiérarchie de force des statuts : un statut fort ne doit jamais être
-// écrasé par un statut plus faible pour le MÊME abonnement.
-const RANG_STATUT: Record<string, number> = {
-  canceled: 0,
-  incomplete_expired: 0,
-  unpaid: 0,
-  incomplete: 1,
-  past_due: 2,
-  paused: 2,
-  trialing: 3,
-  active: 3,
-};
-
-function rang(statut: string): number {
-  return RANG_STATUT[statut] ?? 1; // défaut prudent : niveau "incomplete"
-}
-
 serve(async (req) => {
   const signature = req.headers.get("Stripe-Signature");
   const body = await req.text(); // corps brut, obligatoire pour vérifier la signature
@@ -50,8 +33,15 @@ serve(async (req) => {
       case "customer.subscription.created":
       case "customer.subscription.updated":
       case "customer.subscription.deleted": {
-        const sub = event.data.object as Stripe.Subscription;
-        const eventTime = new Date(event.created * 1000).toISOString();
+        const subId = (event.data.object as Stripe.Subscription).id;
+
+        // ACT-123 : on ne se fie PAS au statut contenu dans l'événement.
+        // Stripe envoie « created » (incomplete) et « updated » (active) à ~2 s d'écart,
+        // traités en parallèle : le statut de l'événement peut être périmé.
+        // On relit l'état actuel chez Stripe et on note l'heure de cette lecture ;
+        // sync_abonnement n'écrit que si cette lecture est plus récente que la dernière écrite.
+        const luA = new Date().toISOString();
+        const sub = await stripe.subscriptions.retrieve(subId);
 
         // Retrouver l'user_id via les metadata du Customer (posées au checkout)
         const customer = await stripe.customers.retrieve(sub.customer as string);
@@ -63,32 +53,8 @@ serve(async (req) => {
           (sub as any).items?.data?.[0]?.current_period_end ??
           null;
 
-        // Anti-course par hiérarchie de statuts (et non par timestamp).
-        const { data: existing } = await supabase
-          .from("abonnement")
-          .select("statut, stripe_subscription_id")
-          .eq("user_id", userId)
-          .maybeSingle();
-
-        // On ignore un nouvel événement UNIQUEMENT si :
-        //  - il concerne le même abonnement que celui déjà en base, ET
-        //  - son statut est STRICTEMENT plus faible que celui déjà enregistré, ET
-        //  - ce n'est pas un événement de suppression explicite.
-        const memeAbonnement = existing?.stripe_subscription_id === sub.id;
-        const estSuppression = event.type === "customer.subscription.deleted";
-
-        if (
-          existing &&
-          memeAbonnement &&
-          !estSuppression &&
-          rang(sub.status) < rang(existing.statut)
-        ) {
-          // Événement périmé / plus faible → on n'écrase pas.
-          break;
-        }
-
         // Écriture ATOMIQUE (abonnement + user_profile.plan) dans une seule
-        // transaction SQL. 'classe' est protégé côté fonction.
+        // transaction SQL. Anti-course et protection de 'classe' côté fonction.
         const { error: syncError } = await supabase.rpc("sync_abonnement", {
           p_user_id: userId,
           p_customer_id: sub.customer as string,
@@ -98,7 +64,7 @@ serve(async (req) => {
           p_period_end: periodEnd
             ? new Date(periodEnd * 1000).toISOString()
             : null,
-          p_event_time: eventTime,
+          p_event_time: luA,
         });
 
         // CRUCIAL : si l'écriture échoue, on lève une erreur → réponse 500
@@ -109,12 +75,9 @@ serve(async (req) => {
 
         // Résiliation programmée : abonnement encore « active » jusqu'à la fin de la
         // période payée mais qui ne se renouvellera pas → coupe l'Agora (lib/agora/eligibilite.ts).
-        // L'état est relu chez Stripe plutôt que pris dans l'événement : les événements
-        // peuvent arriver dans le désordre, et ce drapeau n'a pas de hiérarchie de statuts.
-        const frais = await stripe.subscriptions.retrieve(sub.id);
         const resiliationProgrammee =
-          frais.status !== "canceled" &&
-          (frais.cancel_at_period_end || frais.cancel_at != null);
+          sub.status !== "canceled" &&
+          (sub.cancel_at_period_end || sub.cancel_at != null);
 
         const { error: resiliationError } = await supabase
           .from("abonnement")
