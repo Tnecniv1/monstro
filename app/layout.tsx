@@ -8,6 +8,7 @@ import { ForumAttenteProvider } from "./components/ForumAttenteProvider";
 import AppDownloadBanner from "./components/AppDownloadBanner";
 import CaptureGraine from "./components/CaptureGraine";
 import { BarreExerciceProvider } from "./components/exercice/BarreExerciceProvider";
+import { FilProvider } from "./components/FilProvider";
 
 const geistSans = localFont({
   src: "./fonts/GeistVF.woff",
@@ -46,9 +47,12 @@ export default function RootLayout({
         <ForumAttenteProvider>
           {/* Inerte sauf pour les comptes du nouvel écran Exercice (lib/featureFlags.ts). */}
           <BarreExerciceProvider>
-            <AppDownloadBanner />
-            <CaptureGraine />
-            {children}
+            {/* Conversations (ACT-127) : inerte sauf drapeau CONVERSATIONS (lib/featureFlags.ts). */}
+            <FilProvider>
+              <AppDownloadBanner />
+              <CaptureGraine />
+              {children}
+            </FilProvider>
           </BarreExerciceProvider>
         </ForumAttenteProvider>
       </body>
