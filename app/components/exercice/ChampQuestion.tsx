@@ -18,6 +18,10 @@ import type { ExerciceAffiche } from './donnees'
 // ligne ; écran tactile : envoi par le bouton.
 // Photos : choisies depuis le menu du + (« Envoyer une photo »), tenues par
 // l'écran (images / onImages) ; aperçu dans la boîte, envoyées avec le texte.
+// envoyerMessage (Conversations, drapeau CONVERSATIONS) : envoi par le nouveau
+// fil à la place des tickets du forum. Le champ est vidé même en cas d'échec :
+// le message reste dans la conversation, « Non envoyé · Réessayer » (même
+// client_id, pas de doublon).
 
 const HAUTEUR_MAX_PX = 200
 
@@ -30,6 +34,7 @@ export default function ChampQuestion({
   images = [],
   onImages,
   placeholder = 'Pose ta question à Vincent…',
+  envoyerMessage,
 }: {
   exercice: ExerciceAffiche
   userId: string
@@ -40,6 +45,7 @@ export default function ChampQuestion({
   images?: File[]
   onImages?: (images: File[]) => void
   placeholder?: string
+  envoyerMessage?: (texte: string, images: File[]) => Promise<string | null>
 }) {
   const [texte, setTexte] = useState('')
   const [envoi, setEnvoi] = useState(false)
@@ -67,7 +73,20 @@ export default function ChampQuestion({
 
   async function envoyer() {
     const t = texte.trim()
-    if (!t || envoi || fil.loading) return
+    if (!t || envoi) return
+    if (envoyerMessage) {
+      setEnvoi(true)
+      setErreur(null)
+      // Message affiché tout de suite dans la conversation : champ vidé.
+      const promesse = envoyerMessage(t, images)
+      setTexte('')
+      onImages?.([])
+      await promesse
+      setEnvoi(false)
+      requestAnimationFrame(() => champ.current?.focus())
+      return
+    }
+    if (fil.loading) return
     setEnvoi(true)
     setErreur(null)
     const err = maQuestion
