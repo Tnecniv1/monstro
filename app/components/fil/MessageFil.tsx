@@ -20,7 +20,7 @@ const VIOLET = '#6D28D9'
 const FUSEAU = 'Europe/Paris'
 
 // Affiché sous le message juste après un envoi (écran Exercice, Conversations).
-export const TEXTE_DELAI_REPONSE = 'Vincent te répond en général avant demain 17h. Tu peux passer à la suite.'
+export const TEXTE_DELAI_REPONSE = 'Vincent te répond en général avant demain 12h. Tu peux passer à la suite.'
 
 function jourParis(d: Date): string {
   return d.toLocaleDateString('fr-CA', { timeZone: FUSEAU })

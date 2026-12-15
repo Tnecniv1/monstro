@@ -189,7 +189,7 @@ export default function PageConversations({ userId, isAdmin }: { userId: string;
         <main className="mx-auto w-full max-w-[720px] px-5 pb-9 grand:px-6">
           <div className="mb-6">
             <h1 className="text-[30px] font-extrabold leading-[38px] text-[#1E2233]">Conversations</h1>
-            <p className="mt-0.5 text-[15px] text-[#6B6D80]">Vincent te répond en général avant 17h le lendemain.</p>
+            <p className="mt-0.5 text-[15px] text-[#6B6D80]">Vincent te répond en général avant 12h le lendemain.</p>
           </div>
           {contenu}
         </main>
