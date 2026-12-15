@@ -16,6 +16,9 @@ import type { MessageFil as Message } from '@/lib/fil/types'
 const VIOLET = '#6D28D9'
 const FUSEAU = 'Europe/Paris'
 
+// Affiché sous le message juste après un envoi (écran Exercice, Conversations).
+export const TEXTE_DELAI_REPONSE = 'Vincent te répond en général avant demain 17h. Tu peux passer à la suite.'
+
 function jourParis(d: Date): string {
   return d.toLocaleDateString('fr-CA', { timeZone: FUSEAU })
 }
@@ -27,6 +30,16 @@ export function heureMessage(iso: string): string {
   if (jourParis(d) === jourParis(new Date())) return heure
   const jour = d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', timeZone: FUSEAU })
   return `${jour} · ${heure}`
+}
+
+// Date courte du dernier message d'un bloc replié : heure aujourd'hui,
+// « hier », sinon « 12 déc. ».
+export function dateCourte(iso: string): string {
+  const d = new Date(iso)
+  const jour = jourParis(d)
+  if (jour === jourParis(new Date())) return heureMessage(iso)
+  if (jour === jourParis(new Date(Date.now() - 86_400_000))) return 'hier'
+  return d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', timeZone: FUSEAU })
 }
 
 export default function MessageFil({
@@ -99,6 +112,7 @@ export default function MessageFil({
 
 // Liste de bulles : heure sous le dernier message d'une série du même auteur
 // (ou avant un écart de plus de 10 minutes) ; espacement réduit dans une série.
+// Chaque message porte data-message-id (défilement jusqu'à un message).
 export function ListeMessagesFil({
   messages,
   moiId,
@@ -124,7 +138,7 @@ export function ListeMessagesFil({
           Date.parse(suivant.createdAt) - Date.parse(m.createdAt) > 10 * 60_000
         const debutSerie = !precedent || precedent.auteurId !== m.auteurId
         return (
-          <div key={m.id} className={i === 0 ? '' : debutSerie ? 'mt-3' : 'mt-1'}>
+          <div key={m.id} data-message-id={m.id} className={i === 0 ? '' : debutSerie ? 'mt-3' : 'mt-1'}>
             <MessageFil
               message={m}
               mien={m.auteurId === moiId}

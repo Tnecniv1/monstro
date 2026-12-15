@@ -180,3 +180,14 @@ export function grouperHistorique(lignes: LigneHistorique[]): GroupeHistorique[]
     { titre: 'PLUS ANCIEN', lignes: ancien },
   ].filter((g) => g.lignes.length > 0)
 }
+
+// Adresse qui ouvre un exercice depuis le bandeau « Vincent t'a répondu » ou
+// la page Conversations, comme une ligne de l'historique (lignes : plus
+// récentes d'abord) : en cours → « / » ; terminé → « /?lecture=<id> » de sa
+// ligne la plus récente ; jamais commencé → aperçu « /?choix= », sauf si un
+// autre exercice est en cours (l'aperçu serait ignoré) : null.
+export function lienExercice(lignes: LigneHistorique[], feuilleId: string, exo: number): string | null {
+  const ligne = lignes.find((l) => l.feuilleId === feuilleId && l.exo === exo)
+  if (ligne) return ligne.etat === 'en_cours' ? '/' : `/?lecture=${ligne.id}`
+  return lignes.some((l) => l.etat === 'en_cours') ? null : `/?choix=${feuilleId}.${exo}`
+}

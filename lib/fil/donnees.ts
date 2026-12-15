@@ -164,3 +164,13 @@ export async function marquerLus(supabase: Client, ids: string[]): Promise<void>
   const { error } = await supabase.rpc('fil_marquer_lus', { p_ids: ids })
   if (error) throw new Error(error.message)
 }
+
+// Titres des feuilles (« Livret quatre »…), pour nommer les blocs.
+export async function chargerTitresFeuilles(supabase: Client, ids: string[]): Promise<Map<string, string>> {
+  if (ids.length === 0) return new Map()
+  const { data, error } = await supabase.from('feuille_entrainement').select('id, titre').in('id', ids)
+  if (error) throw new Error(error.message)
+  return new Map(
+    ((data ?? []) as { id: string; titre: string | null }[]).filter((f) => f.titre).map((f) => [f.id, f.titre as string]),
+  )
+}

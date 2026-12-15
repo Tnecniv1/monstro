@@ -21,7 +21,9 @@ import type { ExerciceAffiche } from './donnees'
 // envoyerMessage (Conversations, drapeau CONVERSATIONS) : envoi par le nouveau
 // fil à la place des tickets du forum. Le champ est vidé même en cas d'échec :
 // le message reste dans la conversation, « Non envoyé · Réessayer » (même
-// client_id, pas de doublon).
+// client_id, pas de doublon). exercice et fil ne servent qu'à l'ancien
+// système : facultatifs avec envoyerMessage (page Conversations).
+// compact : petite zone de réponse d'un bloc (sans ombre, plus serrée).
 
 const HAUTEUR_MAX_PX = 200
 
@@ -35,10 +37,12 @@ export default function ChampQuestion({
   onImages,
   placeholder = 'Pose ta question à Vincent…',
   envoyerMessage,
+  compact = false,
+  ariaPlus,
 }: {
-  exercice: ExerciceAffiche
+  exercice?: ExerciceAffiche
   userId: string
-  fil: FilQuestions
+  fil?: FilQuestions
   onPlus?: () => void
   // Le + (le menu de suivi s'ancre au-dessus et l'ignore au clic extérieur).
   plusRef?: React.RefObject<HTMLButtonElement>
@@ -46,6 +50,9 @@ export default function ChampQuestion({
   onImages?: (images: File[]) => void
   placeholder?: string
   envoyerMessage?: (texte: string, images: File[]) => Promise<string | null>
+  compact?: boolean
+  // Libellé du + (sinon d'après l'exercice : suivi ou choix).
+  ariaPlus?: string
 }) {
   const [texte, setTexte] = useState('')
   const [envoi, setEnvoi] = useState(false)
@@ -68,8 +75,8 @@ export default function ChampQuestion({
   }, [texte])
 
   // Une conversation par élève et par exercice : sa question la plus récente.
-  const maQuestion = fil.tickets.find((t) => t.user_id === userId) ?? null
-  const avecSession = (exercice.entrainement?.sessions.length ?? 0) > 0
+  const maQuestion = fil?.tickets.find((t) => t.user_id === userId) ?? null
+  const avecSession = (exercice?.entrainement?.sessions.length ?? 0) > 0
 
   async function envoyer() {
     const t = texte.trim()
@@ -86,7 +93,7 @@ export default function ChampQuestion({
       requestAnimationFrame(() => champ.current?.focus())
       return
     }
-    if (fil.loading) return
+    if (!fil || !exercice || fil.loading) return
     setEnvoi(true)
     setErreur(null)
     const err = maQuestion
@@ -122,7 +129,9 @@ export default function ChampQuestion({
       )}
       {erreur && <p className="mb-2 text-xs text-danger">{erreur}</p>}
       <div
-        className="cursor-text rounded-[20px] border border-[#ECECEF] bg-white px-3 pb-2.5 pt-3 shadow-[0_2px_12px_rgba(30,34,51,0.06)] focus-within:border-[#D9D2F0]"
+        className={`cursor-text border border-[#ECECEF] bg-white focus-within:border-[#D9D2F0] ${
+          compact ? 'rounded-2xl px-2.5 pb-2 pt-2' : 'rounded-[20px] px-3 pb-2.5 pt-3 shadow-[0_2px_12px_rgba(30,34,51,0.06)]'
+        }`}
         onClick={(e) => {
           if (e.target === e.currentTarget) champ.current?.focus()
         }}
@@ -150,7 +159,7 @@ export default function ChampQuestion({
               ref={plusRef}
               type="button"
               onClick={onPlus}
-              aria-label={exercice.entrainement ? 'Suivi de l’entraînement' : 'Choisir l’exercice'}
+              aria-label={ariaPlus ?? (exercice?.entrainement ? 'Suivi de l’entraînement' : 'Choisir l’exercice')}
               className={`flex h-[34px] w-[34px] items-center justify-center rounded-[10px] ${
                 avecSession ? 'bg-[#6D28D9] text-white' : 'bg-[#EEEEF1] text-[#1E2233] hover:bg-[#E4E4E9]'
               }`}

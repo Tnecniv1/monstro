@@ -7,7 +7,7 @@ import { cleBloc, deLEleve, estNonLu } from '@/lib/fil/regles'
 import type { EchangePublie } from '@/lib/fil/types'
 import { useMarquerLuQuandVisible } from '@/lib/fil/useMarquerLuQuandVisible'
 import { useFilContexte } from '../FilProvider'
-import { ListeMessagesFil } from '../fil/MessageFil'
+import { ListeMessagesFil, TEXTE_DELAI_REPONSE } from '../fil/MessageFil'
 
 // Sous l'énoncé de l'écran Exercice, quand le drapeau CONVERSATIONS est vrai
 // (lib/featureFlags.ts ; sinon QuestionsExercice, l'ancien système) :
@@ -57,7 +57,7 @@ export default function ConversationExercice({
           />
           {envoye && (
             <p ref={noteRef} className="text-[13px] leading-5 text-[#6B6D80]">
-              Vincent te répond en général avant demain 17h. Tu peux passer à la suite.
+              {TEXTE_DELAI_REPONSE}
             </p>
           )}
         </section>

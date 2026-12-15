@@ -45,6 +45,9 @@ export function useFil(eleveId: string | null, moiId: string | null) {
   const [serveur, setServeur] = useState<MessageFil[]>([])
   const [envois, setEnvois] = useState<Map<string, { envoi: EnvoiFil; message: MessageFil }>>(() => new Map())
   const [chargement, setChargement] = useState(false)
+  // Élève dont le fil a été lu au moins une fois (pret : première lecture
+  // terminée pour l'élève courant, même en erreur).
+  const [chargePour, setChargePour] = useState<string | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
   const [realtime, setRealtime] = useState<Etat>('inactif')
 
@@ -70,8 +73,12 @@ export function useFil(eleveId: string | null, moiId: string | null) {
       const rejoues = (recusPendantLecture.current ?? []).reduce(appliquer, lus)
       setServeur(rejoues)
       setErreur(null)
+      setChargePour(id)
     } catch (e) {
-      if (n === lecture.current) setErreur((e as Error).message)
+      if (n === lecture.current) {
+        setErreur((e as Error).message)
+        setChargePour(id)
+      }
     } finally {
       if (n === lecture.current) {
         recusPendantLecture.current = null
@@ -90,6 +97,7 @@ export function useFil(eleveId: string | null, moiId: string | null) {
     setServeur([])
     setEnvois(new Map())
     setErreur(null)
+    setChargePour(null)
     if (!eleveId) {
       setChargement(false)
       return
@@ -272,6 +280,7 @@ export function useFil(eleveId: string | null, moiId: string | null) {
 
   return {
     eleveId,
+    pret: eleveId !== null && chargePour === eleveId,
     messages,
     blocs,
     nonLus,
