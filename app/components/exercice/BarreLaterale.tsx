@@ -3,6 +3,8 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { voitConversations } from '@/lib/featureFlags'
+import { useFilContexte } from '../FilProvider'
 import { useForumAttente } from '../ForumAttenteProvider'
 import { useBarreExercice } from './BarreExerciceProvider'
 import ContenuBarre from './ContenuBarre'
@@ -13,6 +15,11 @@ import ContenuBarre from './ContenuBarre'
 // 260 px, fond #F4F4F6, bordure droite #ECECEF ; « MONSTRO » et l'icône pour
 // la replier, les 4 pages (Exercice, Parcours, Bibliothèque, Classement),
 // puis ContenuBarre (recherche, historique, compte).
+// Drapeau CONVERSATIONS (lib/featureFlags.ts) : entrée « Conversations » sous
+// Classement, avec le nombre de réponses de Vincent non lues (FilProvider,
+// activé ici pour que le compteur soit juste sur toutes les pages) ; pour un
+// élève, le point du ☰ suit ces non lus et celui de l'avatar disparaît
+// (l'admin garde « Questions en attente » du forum).
 // Largeur gérée en CSS (écran « grand » = 900 px, tailwind.config.ts) :
 // - ≥ 900 px : barre fixe à gauche, collée en haut sur toute la hauteur ;
 //   repliée, un ☰ en surimpression en haut à gauche du contenu la rouvre ;
@@ -23,6 +30,12 @@ import ContenuBarre from './ContenuBarre'
 export const LARGEUR_BARRE = 260
 
 type Page = { href: string; libelle: string; d: string }
+
+const CONVERSATIONS: Page = {
+  href: '/conversations',
+  libelle: 'Conversations',
+  d: 'M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.4A8 8 0 1 1 21 12z',
+}
 
 const PAGES: Page[] = [
   { href: '/', libelle: 'Exercice', d: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z' },
@@ -56,6 +69,16 @@ export default function BarreLaterale({
 }) {
   const pathname = usePathname()
   const { count: enAttente } = useForumAttente()
+  const conversations = voitConversations(userId, isAdmin ? 'admin' : null)
+  const fil = useFilContexte()
+  const { activer: activerFil } = fil
+  useEffect(() => {
+    if (conversations) activerFil(userId, isAdmin ? 'admin' : null)
+  }, [conversations, activerFil, userId, isAdmin])
+  const nonLusConversations = conversations ? fil.nonLus : 0
+  // Point du ☰ : Conversations non lues pour un élève du drapeau, sinon
+  // questions du forum en attente (comportement d'avant).
+  const pointMenu = conversations && !isAdmin ? nonLusConversations > 0 : enAttente > 0
   const { activer, repliee, setRepliee } = useBarreExercice()
   // Tiroir ouvert (sous 900 px seulement).
   const [tiroir, setTiroir] = useState(false)
@@ -91,7 +114,10 @@ export default function BarreLaterale({
     }
   }, [tiroir])
 
-  const pages = afficherClassement ? PAGES : PAGES.filter((p) => p.href !== '/classement')
+  const pages = [
+    ...(afficherClassement ? PAGES : PAGES.filter((p) => p.href !== '/classement')),
+    ...(conversations ? [CONVERSATIONS] : []),
+  ]
 
   function contenu(enTiroir: boolean) {
     return (
@@ -128,7 +154,13 @@ export default function BarreLaterale({
                     <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#1E2233" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                       <path d={p.d} />
                     </svg>
-                    <span className="truncate">{p.libelle}</span>
+                    <span className="min-w-0 flex-1 truncate">{p.libelle}</span>
+                    {p.href === CONVERSATIONS.href && nonLusConversations > 0 && (
+                      <span className="flex h-5 min-w-[20px] shrink-0 items-center justify-center rounded-full bg-[#6D28D9] px-1.5 text-[11px] font-bold text-white">
+                        {nonLusConversations}
+                        <span className="sr-only"> réponse{nonLusConversations > 1 ? 's' : ''} non lue{nonLusConversations > 1 ? 's' : ''}</span>
+                      </span>
+                    )}
                   </Link>
                 </li>
               )
@@ -136,7 +168,12 @@ export default function BarreLaterale({
           </ul>
         </nav>
 
-        <ContenuBarre isAdmin={isAdmin} enAttente={enAttente} onChoisir={() => setTiroir(false)} />
+        <ContenuBarre
+          isAdmin={isAdmin}
+          // Élève du drapeau CONVERSATIONS : plus de point rouge sur l'avatar.
+          enAttente={conversations && !isAdmin ? 0 : enAttente}
+          onChoisir={() => setTiroir(false)}
+        />
       </>
     )
   }
@@ -169,9 +206,13 @@ export default function BarreLaterale({
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1E2233" strokeWidth="2" strokeLinecap="round" aria-hidden>
             <path d="M4 7h16M4 12h16M4 17h16" />
           </svg>
-          {enAttente > 0 && (
-            <span className="absolute right-[7px] top-[9px] h-[9px] w-[9px] rounded-full border-[1.5px] border-white bg-danger">
-              <span className="sr-only">Questions en attente</span>
+          {pointMenu && (
+            <span
+              className={`absolute right-[7px] top-[9px] h-[9px] w-[9px] rounded-full border-[1.5px] border-white ${
+                conversations && !isAdmin ? 'bg-[#6D28D9]' : 'bg-danger'
+              }`}
+            >
+              <span className="sr-only">{conversations && !isAdmin ? 'Réponses de Vincent non lues' : 'Questions en attente'}</span>
             </span>
           )}
         </button>

@@ -10,6 +10,7 @@ import { TICKET_COLUMNS } from '../../forum/types'
 import { cleBloc } from '@/lib/fil/regles'
 import { useFilContexte } from '../FilProvider'
 import AnneauPixels from './AnneauPixels'
+import BandeauReponse from './BandeauReponse'
 import { useBarreExercice } from './BarreExerciceProvider'
 import ChampQuestion from './ChampQuestion'
 import ConversationExercice from './ConversationExercice'
@@ -60,6 +61,8 @@ const Suggestion = dynamic(() => import('./Suggestion'), { ssr: false })
 // questions du forum ; le champ du bas envoie dans le fil, rattaché à
 // l'exercice affiché. Sans le drapeau : l'ancien système, inchangé (et
 // useFilQuestions n'est alors pas utilisé : aucune requête ni lecture forum).
+// Tout en haut, BandeauReponse : réponse de Vincent non lue sur un autre
+// exercice.
 
 const VERT = '#16784C'
 const VERT_FOND = '#E7F6EE'
@@ -360,7 +363,10 @@ export default function EcranExercice({
       </header>
 
       <div className="defilement-fin min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <main className="mx-auto w-full max-w-[720px] px-5 pb-8 grand:px-6">{contenu}</main>
+        <main className="mx-auto w-full max-w-[720px] px-5 pb-8 grand:px-6">
+          {conversations && <BandeauReponse affiche={affiche ? { feuilleId: affiche.feuilleId, exo: affiche.exo } : null} />}
+          {contenu}
+        </main>
       </div>
 
       {affiche && (
