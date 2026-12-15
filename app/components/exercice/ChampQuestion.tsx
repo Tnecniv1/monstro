@@ -23,7 +23,8 @@ import type { ExerciceAffiche } from './donnees'
 // le message reste dans la conversation, « Non envoyé · Réessayer » (même
 // client_id, pas de doublon). exercice et fil ne servent qu'à l'ancien
 // système : facultatifs avec envoyerMessage (page Conversations).
-// compact : petite zone de réponse d'un bloc (sans ombre, plus serrée).
+// compact : zone de réponse d'un bloc, sur une ligne (+, champ, envoi), bordure
+// fine, sans ombre ; le champ grandit avec le texte.
 
 const HAUTEUR_MAX_PX = 200
 
@@ -120,6 +121,63 @@ export default function ChampQuestion({
     envoyer()
   }
 
+  function zoneTexte(classes: string) {
+    return (
+      <textarea
+        ref={champ}
+        value={texte}
+        onChange={(e) => setTexte(e.target.value)}
+        onKeyDown={touche}
+        disabled={envoi}
+        rows={1}
+        placeholder={placeholder}
+        aria-label={placeholder}
+        className={`block resize-none overflow-y-hidden bg-transparent px-1 text-[15px] leading-[22px] text-[#1E2233] placeholder:text-[#8A8B9B] focus:outline-none disabled:opacity-50 ${classes}`}
+      />
+    )
+  }
+
+  // normal : 34 px ; petit : 32 px (zone compacte d'un bloc).
+  function boutonPlus(taille: 'normal' | 'petit') {
+    return (
+      <button
+        ref={plusRef}
+        type="button"
+        onClick={onPlus}
+        aria-label={ariaPlus ?? (exercice?.entrainement ? 'Suivi de l’entraînement' : 'Choisir l’exercice')}
+        className={`flex shrink-0 items-center justify-center ${
+          taille === 'petit' ? 'h-8 w-8 rounded-lg' : 'h-[34px] w-[34px] rounded-[10px]'
+        } ${avecSession ? 'bg-[#6D28D9] text-white' : 'bg-[#EEEEF1] text-[#1E2233] hover:bg-[#E4E4E9]'}`}
+      >
+        <svg width={taille === 'petit' ? 18 : 20} height={taille === 'petit' ? 18 : 20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden>
+          <path d="M12 5v14M5 12h14" />
+        </svg>
+      </button>
+    )
+  }
+
+  function boutonEnvoyer(taille: 'normal' | 'petit') {
+    return (
+      <button
+        type="button"
+        onClick={envoyer}
+        disabled={envoi || !texte.trim()}
+        aria-label="Envoyer"
+        className={`flex shrink-0 items-center justify-center rounded-full bg-[#6D28D9] text-white transition-opacity hover:opacity-90 disabled:opacity-30 ${
+          taille === 'petit' ? 'h-8 w-8' : 'h-[34px] w-[34px]'
+        }`}
+      >
+        {envoi ? (
+          <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+        ) : (
+          <svg width={taille === 'petit' ? 16 : 18} height={taille === 'petit' ? 16 : 18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M12 19V5M5 12l7-7 7 7" />
+          </svg>
+        )}
+      </button>
+    )
+  }
+
   return (
     <div>
       {texte.includes('$') && (
@@ -128,66 +186,47 @@ export default function ChampQuestion({
         </div>
       )}
       {erreur && <p className="mb-2 text-xs text-danger">{erreur}</p>}
-      <div
-        className={`cursor-text border border-[#ECECEF] bg-white focus-within:border-[#D9D2F0] ${
-          compact ? 'rounded-2xl px-2.5 pb-2 pt-2' : 'rounded-[20px] px-3 pb-2.5 pt-3 shadow-[0_2px_12px_rgba(30,34,51,0.06)]'
-        }`}
-        onClick={(e) => {
-          if (e.target === e.currentTarget) champ.current?.focus()
-        }}
-      >
-        <ApercuPhotos
-          fichiers={images}
-          onRetirer={(i) => onImages?.(images.filter((_, j) => j !== i))}
-          disabled={envoi}
-          className="mb-2 ml-1 pr-2 pt-2"
-        />
-        <textarea
-          ref={champ}
-          value={texte}
-          onChange={(e) => setTexte(e.target.value)}
-          onKeyDown={touche}
-          disabled={envoi}
-          rows={1}
-          placeholder={placeholder}
-          aria-label={placeholder}
-          className="block w-full resize-none overflow-y-hidden bg-transparent px-1 text-[15px] leading-[22px] text-[#1E2233] placeholder:text-[#8A8B9B] focus:outline-none disabled:opacity-50"
-        />
-        <div className="mt-2 flex items-center justify-between">
-          {onPlus ? (
-            <button
-              ref={plusRef}
-              type="button"
-              onClick={onPlus}
-              aria-label={ariaPlus ?? (exercice?.entrainement ? 'Suivi de l’entraînement' : 'Choisir l’exercice')}
-              className={`flex h-[34px] w-[34px] items-center justify-center rounded-[10px] ${
-                avecSession ? 'bg-[#6D28D9] text-white' : 'bg-[#EEEEF1] text-[#1E2233] hover:bg-[#E4E4E9]'
-              }`}
-            >
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden>
-                <path d="M12 5v14M5 12h14" />
-              </svg>
-            </button>
-          ) : (
-            <span />
-          )}
-          <button
-            type="button"
-            onClick={envoyer}
-            disabled={envoi || !texte.trim()}
-            aria-label="Envoyer"
-            className="flex h-[34px] w-[34px] items-center justify-center rounded-full bg-[#6D28D9] text-white transition-opacity hover:opacity-90 disabled:opacity-30"
-          >
-            {envoi ? (
-              <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
-            ) : (
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <path d="M12 19V5M5 12l7-7 7 7" />
-              </svg>
-            )}
-          </button>
+      {compact ? (
+        // Une ligne : + à gauche, champ au milieu (il grandit avec le texte),
+        // envoi à droite ; photos jointes au-dessus, dans la même bordure.
+        <div
+          className="cursor-text rounded-xl border border-[#ECECEF] bg-white px-1.5 py-1 focus-within:border-[#D9D2F0]"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) champ.current?.focus()
+          }}
+        >
+          <ApercuPhotos
+            fichiers={images}
+            onRetirer={(i) => onImages?.(images.filter((_, j) => j !== i))}
+            disabled={envoi}
+            className="mb-1.5 ml-1 pr-2 pt-2"
+          />
+          <div className="flex items-end gap-1.5">
+            {onPlus && boutonPlus('petit')}
+            {zoneTexte('min-w-0 flex-1 py-[5px]')}
+            {boutonEnvoyer('petit')}
+          </div>
         </div>
-      </div>
+      ) : (
+        <div
+          className="cursor-text rounded-[20px] border border-[#ECECEF] bg-white px-3 pb-2.5 pt-3 shadow-[0_2px_12px_rgba(30,34,51,0.06)] focus-within:border-[#D9D2F0]"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) champ.current?.focus()
+          }}
+        >
+          <ApercuPhotos
+            fichiers={images}
+            onRetirer={(i) => onImages?.(images.filter((_, j) => j !== i))}
+            disabled={envoi}
+            className="mb-2 ml-1 pr-2 pt-2"
+          />
+          {zoneTexte('w-full')}
+          <div className="mt-2 flex items-center justify-between">
+            {onPlus ? boutonPlus('normal') : <span />}
+            {boutonEnvoyer('normal')}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

@@ -22,8 +22,11 @@ import ZoneReponse from '../components/fil/ZoneReponse'
 //   première réponse non lue, sinon tout en bas.
 // - Bloc déplié : « Revoir l'exercice » (lienExercice, comme le bandeau),
 //   messages (réponses de Vincent marquées lues quand elles sont à l'écran),
-//   petite zone de réponse rattachée à l'exercice du bloc.
-// - En bas, fixe : « Écris à Vincent… » → bloc Général.
+//   zone de réponse sur une ligne rattachée à l'exercice du bloc (pas pour
+//   Général : la zone du bas suffit).
+// - En bas, fixe : « Écris à Vincent… » → bloc Général. Sous la liste, un
+//   espace de 36 px (fondu de 24 px au-dessus de la zone + 12 px de marge) :
+//   le dernier bloc n'est jamais caché par le fondu.
 // - Après un envoi : bloc déplié, délai de réponse sous le message, amené à
 //   l'écran. Nouvelle réponse de Vincent (temps réel) : son bloc se déplie.
 
@@ -183,7 +186,7 @@ export default function PageConversations({ userId, isAdmin }: { userId: string;
       <header className="h-14 shrink-0 pt-[env(safe-area-inset-top)]" />
 
       <div ref={zoneRef} className="defilement-fin min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <main className="mx-auto w-full max-w-[720px] px-5 pb-8 grand:px-6">
+        <main className="mx-auto w-full max-w-[720px] px-5 pb-9 grand:px-6">
           <div className="mb-6">
             <h1 className="text-[30px] font-extrabold leading-[38px] text-[#1E2233]">Conversations</h1>
             <p className="mt-0.5 text-[15px] text-[#6B6D80]">Vincent te répond en général avant 17h le lendemain.</p>
@@ -289,12 +292,10 @@ function Bloc({
           {TEXTE_DELAI_REPONSE}
         </p>
       )}
-      <ZoneReponse
-        userId={moiId}
-        compact
-        placeholder={bloc.feuilleId ? `Répondre sur ${titre.split(' · ')[0]}…` : 'Écrire dans Général…'}
-        envoyer={envoyer}
-      />
+      {/* Général : pas de zone propre, celle du bas de la page y écrit. */}
+      {bloc.feuilleId && (
+        <ZoneReponse userId={moiId} compact placeholder={`Répondre sur ${titre.split(' · ')[0]}…`} envoyer={envoyer} />
+      )}
     </section>
   )
 }
