@@ -3,7 +3,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { RealtimePostgresChangesPayload } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/client'
-import { chargerFil, envoyer as envoyerFil, marquerLus as marquerLusFil, preparerEnvoi, versMessage } from './donnees'
+import {
+  chargerFil,
+  envoyer as envoyerFil,
+  marquerLus as marquerLusFil,
+  preparerEnvoi,
+  publier as publierFil,
+  retirerPublication as retirerPublicationFil,
+  supprimerMessage as supprimerMessageFil,
+  versMessage,
+} from './donnees'
 import { grouperEnBlocs, parDate, totalNonLus } from './regles'
 import type { BlocFil, EnvoiFil, LigneFil, MessageFil } from './types'
 
@@ -19,6 +28,8 @@ import type { BlocFil, EnvoiFil, LigneFil, MessageFil } from './types'
 //   et reessayer() le renvoie avec le même client_id.
 // eleveId null : inerte (aucune requête). moiId : utilisateur connecté (auteur
 // des envois, calcul des non lus).
+// Admin : publier / retirerPublication / supprimer (appliqués tout de suite ;
+// renvoient un message d'erreur ou null).
 
 type Etat = 'inactif' | 'connexion' | 'connecte' | 'erreur'
 
@@ -265,6 +276,45 @@ export function useFil(eleveId: string | null, moiId: string | null) {
     [moiId, supabase, recharger],
   )
 
+  const publier = useCallback(
+    async (ids: string[]): Promise<string | null> => {
+      try {
+        const lignes = await publierFil(supabase, ids)
+        lignes.forEach((message) => recevoir({ type: 'ecrit', message }))
+        return null
+      } catch (e) {
+        return (e as Error).message
+      }
+    },
+    [supabase, recevoir],
+  )
+
+  const retirerPublication = useCallback(
+    async (ids: string[]): Promise<string | null> => {
+      try {
+        const lignes = await retirerPublicationFil(supabase, ids)
+        lignes.forEach((message) => recevoir({ type: 'ecrit', message }))
+        return null
+      } catch (e) {
+        return (e as Error).message
+      }
+    },
+    [supabase, recevoir],
+  )
+
+  const supprimer = useCallback(
+    async (id: string): Promise<string | null> => {
+      try {
+        await supprimerMessageFil(supabase, id)
+        recevoir({ type: 'supprime', id })
+        return null
+      } catch (e) {
+        return (e as Error).message
+      }
+    },
+    [supabase, recevoir],
+  )
+
   // Fil affiché : lignes du serveur + envois pas encore confirmés (un envoi
   // dont la ligne est déjà arrivée par Realtime n'est pas montré deux fois).
   const messages = useMemo(() => {
@@ -292,6 +342,9 @@ export function useFil(eleveId: string | null, moiId: string | null) {
     reessayer,
     abandonner,
     marquerLus,
+    publier,
+    retirerPublication,
+    supprimer,
   }
 }
 

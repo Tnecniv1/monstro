@@ -1,5 +1,6 @@
 'use client'
 
+import type { ReactNode } from 'react'
 import MathText from '../MathText'
 import { PhotosMessage } from '../../forum/PhotosMessage'
 import type { MessageFil as Message } from '@/lib/fil/types'
@@ -12,6 +13,8 @@ import type { MessageFil as Message } from '@/lib/fil/types'
 // - heure discrète sous le dernier message d'une série du même auteur ;
 //   message pas encore confirmé : « Envoi… » ; en échec : « Non envoyé ·
 //   Réessayer » ; publié : « Publié sous l'exercice ».
+// - admin : avant (case à cocher de la publication, à gauche) et outils
+//   (« Retirer », menu ⋮), sur la ligne sous la bulle.
 
 const VIOLET = '#6D28D9'
 const FUSEAU = 'Europe/Paris'
@@ -49,6 +52,8 @@ export default function MessageFil({
   avecHeure = true,
   refLu,
   onReessayer,
+  avant,
+  outils,
 }: {
   message: Message
   mien: boolean
@@ -58,6 +63,8 @@ export default function MessageFil({
   // Observation « lu quand visible » (useMarquerLuQuandVisible).
   refLu?: (el: Element | null) => void
   onReessayer?: () => void
+  avant?: ReactNode
+  outils?: ReactNode
 }) {
   const pied =
     m.envoi === 'en_cours'
@@ -70,8 +77,8 @@ export default function MessageFil({
             ? 'Publié sous l’exercice'
             : null
 
-  return (
-    <div ref={refLu} className={`flex flex-col ${mien ? 'items-end' : 'items-start'}`}>
+  const message = (
+    <div ref={refLu} className={`flex min-w-0 flex-1 flex-col ${mien ? 'items-end' : 'items-start'}`}>
       {nom && !mien && <p className="mb-0.5 px-1 text-xs font-bold text-[#6B6D80]">{nom}</p>}
       <div
         className={`max-w-[85%] rounded-2xl px-3.5 py-2 ${mien ? 'rounded-br-md text-white' : 'rounded-bl-md bg-[#EEEEF1] text-[#1E2233]'} ${
@@ -104,8 +111,21 @@ export default function MessageFil({
           )}
         </p>
       ) : (
-        pied && <p className="mt-1 px-1 text-[11px] text-[#8A8B9B]">{pied}</p>
+        (pied || outils) && (
+          <div className="mt-1 flex items-center gap-2 px-1 text-[11px] text-[#8A8B9B]">
+            {pied && <span>{pied}</span>}
+            {outils}
+          </div>
+        )
       )}
+    </div>
+  )
+
+  if (!avant) return message
+  return (
+    <div className="flex items-start gap-2">
+      <div className="shrink-0 pt-2">{avant}</div>
+      {message}
     </div>
   )
 }
@@ -119,6 +139,7 @@ export function ListeMessagesFil({
   nomDe,
   refLu,
   onReessayer,
+  extra,
 }: {
   messages: Message[]
   moiId: string
@@ -126,6 +147,8 @@ export function ListeMessagesFil({
   // Ref d'observation pour un message (non lu des autres), sinon undefined.
   refLu?: (m: Message) => ((el: Element | null) => void) | undefined
   onReessayer?: (m: Message) => void
+  // Admin : case à cocher (avant) et outils sous la bulle, par message.
+  extra?: (m: Message) => { avant?: ReactNode; outils?: ReactNode } | undefined
 }) {
   return (
     <div className="flex flex-col">
@@ -137,6 +160,7 @@ export function ListeMessagesFil({
           suivant.auteurId !== m.auteurId ||
           Date.parse(suivant.createdAt) - Date.parse(m.createdAt) > 10 * 60_000
         const debutSerie = !precedent || precedent.auteurId !== m.auteurId
+        const x = extra?.(m)
         return (
           <div key={m.id} data-message-id={m.id} className={i === 0 ? '' : debutSerie ? 'mt-3' : 'mt-1'}>
             <MessageFil
@@ -146,6 +170,8 @@ export function ListeMessagesFil({
               avecHeure={finSerie}
               refLu={refLu?.(m)}
               onReessayer={onReessayer ? () => onReessayer(m) : undefined}
+              avant={x?.avant}
+              outils={x?.outils}
             />
           </div>
         )

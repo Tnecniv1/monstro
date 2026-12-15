@@ -91,3 +91,17 @@ export type EnvoiFil = {
   // Heure affichée du message en attente.
   creeLe: string
 }
+
+// Résumé d'un fil (vue fil_resume) : une ligne par élève, pour la liste de
+// l'admin. attendReponse : dernier message de l'élève.
+export type ResumeFil = {
+  eleveId: string
+  dernierAuteurId: string
+  dernierFeuilleId: string | null
+  dernierNumero: number | null
+  dernierContenu: string
+  dernierAPhoto: boolean
+  dernierAt: string
+  attendReponse: boolean
+  nonLusAdmin: number
+}

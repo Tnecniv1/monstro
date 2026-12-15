@@ -1,13 +1,14 @@
-import type { createClient } from '@/lib/supabase/client'
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { grouperEchanges } from './regles'
-import { COLONNES_FIL, type EchangePublie, type EnvoiFil, type LigneFil, type MessageFil } from './types'
+import { COLONNES_FIL, type EchangePublie, type EnvoiFil, type LigneFil, type MessageFil, type ResumeFil } from './types'
 
 // Lecture et écriture du fil (table fil_message), avec le client Supabase du
 // navigateur. Droits (RLS de fil_message) : lecture de son fil, de tout pour
 // l'admin, et des messages publiés ; insertion par l'élève dans son fil, par
 // l'admin partout (auteur_id = soi, lu_at et publie_at nuls).
 
-type Client = ReturnType<typeof createClient>
+// Client du navigateur ou du serveur (compteur de l'en-tête admin).
+type Client = SupabaseClient
 
 export const MAX_PHOTOS_FIL = 6
 
@@ -173,4 +174,100 @@ export async function chargerTitresFeuilles(supabase: Client, ids: string[]): Pr
   return new Map(
     ((data ?? []) as { id: string; titre: string | null }[]).filter((f) => f.titre).map((f) => [f.id, f.titre as string]),
   )
+}
+
+// --- Admin --------------------------------------------------------------
+
+type LigneResume = {
+  eleve_id: string
+  dernier_auteur_id: string
+  dernier_feuille_id: string | null
+  dernier_numero: number | null
+  dernier_contenu: string | null
+  dernier_a_photo: boolean | null
+  dernier_at: string
+  attend_reponse: boolean | null
+  non_lus_admin: number | null
+}
+
+// Une ligne par élève ayant un fil (vue fil_resume ; l'admin voit tout).
+export async function chargerResumes(supabase: Client): Promise<ResumeFil[]> {
+  const { data, error } = await supabase.from('fil_resume').select('*')
+  if (error) throw new Error(error.message)
+  return ((data ?? []) as LigneResume[]).map((r) => ({
+    eleveId: r.eleve_id,
+    dernierAuteurId: r.dernier_auteur_id,
+    dernierFeuilleId: r.dernier_feuille_id,
+    dernierNumero: r.dernier_numero,
+    dernierContenu: r.dernier_contenu ?? '',
+    dernierAPhoto: r.dernier_a_photo === true,
+    dernierAt: r.dernier_at,
+    attendReponse: r.attend_reponse === true,
+    nonLusAdmin: Number(r.non_lus_admin ?? 0),
+  }))
+}
+
+// Élèves qui attendent une réponse (pastille « Forum » de l'en-tête admin).
+export async function compterFilsEnAttente(supabase: Client): Promise<number> {
+  const { count, error } = await supabase
+    .from('fil_resume')
+    .select('eleve_id', { count: 'exact', head: true })
+    .eq('attend_reponse', true)
+  if (error) throw new Error(error.message)
+  return count ?? 0
+}
+
+// Pseudos (vue profil_public ; l'admin voit aussi les confidentiels).
+export async function chargerPseudos(supabase: Client, ids: string[]): Promise<Map<string, string>> {
+  if (ids.length === 0) return new Map()
+  const { data, error } = await supabase.from('profil_public').select('id, pseudo').in('id', ids)
+  if (error) throw new Error(error.message)
+  return new Map(
+    ((data ?? []) as { id: string; pseudo: string | null }[]).filter((p) => p.pseudo?.trim()).map((p) => [p.id, p.pseudo!.trim()]),
+  )
+}
+
+// Objectif de l'élève : nom du parcours et date d'examen si elle est connue
+// (« Brevet 2027 · examen le 22 juin 2027 »). Sans parcours : null.
+export async function chargerObjectifEleve(supabase: Client, eleveId: string): Promise<string | null> {
+  const { data: assignation } = await supabase
+    .from('parcours_eleve')
+    .select('parcours_id, date_objectif')
+    .eq('user_id', eleveId)
+    .maybeSingle()
+  const a = assignation as { parcours_id: string; date_objectif: string | null } | null
+  if (!a) return null
+  const { data: parcours } = await supabase.from('parcours').select('nom').eq('id', a.parcours_id).maybeSingle()
+  const nom = (parcours as { nom: string | null } | null)?.nom
+  if (!nom) return null
+  if (!a.date_objectif) return nom
+  const date = new Date(`${a.date_objectif.slice(0, 10)}T12:00:00Z`)
+  if (Number.isNaN(date.getTime())) return nom
+  return `${nom} · examen le ${date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Paris' })}`
+}
+
+// Publication sous l'énoncé (admin) : renvoie les lignes modifiées.
+export async function publier(supabase: Client, ids: string[]): Promise<MessageFil[]> {
+  if (ids.length === 0) return []
+  const { data, error } = await supabase
+    .from('fil_message')
+    .update({ publie_at: new Date().toISOString() })
+    .in('id', ids)
+    .select(COLONNES_FIL)
+  if (error) throw new Error(error.message)
+  return ((data ?? []) as LigneFil[]).map(versMessage)
+}
+
+export async function retirerPublication(supabase: Client, ids: string[]): Promise<MessageFil[]> {
+  if (ids.length === 0) return []
+  const { data, error } = await supabase.from('fil_message').update({ publie_at: null }).in('id', ids).select(COLONNES_FIL)
+  if (error) throw new Error(error.message)
+  return ((data ?? []) as LigneFil[]).map(versMessage)
+}
+
+// Suppression d'un message (admin) ; 0 ligne supprimée = refus.
+export async function supprimerMessage(supabase: Client, id: string): Promise<void> {
+  const { data, error } = await supabase.from('fil_message').delete().eq('id', id).select('id')
+  if (error) throw new Error(error.message)
+  if (!data || data.length === 0) throw new Error('Suppression refusée.')
 }
