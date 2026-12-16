@@ -25,7 +25,7 @@ export function voitNouvelEcranExercice(userId?: string | null): boolean {
 // construit derrière ce drapeau, réservé à l'admin et aux comptes de test
 // pendant la construction. À la bascule (web + mobile le même jour) :
 // CONVERSATIONS_POUR_TOUS = true.
-const CONVERSATIONS_POUR_TOUS = false
+const CONVERSATIONS_POUR_TOUS = true
 
 const COMPTES_CONVERSATIONS = new Set([
   '627954a2-4abb-403d-b1c2-14e9e0054575', // compte de test (joue l'élève)

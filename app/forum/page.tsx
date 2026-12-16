@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { getUser } from '@/lib/supabase/getUser'
 import { voitConversations } from '@/lib/featureFlags'
@@ -15,6 +16,8 @@ import type { Feuille } from './types'
 // questions ; sinon celles sans réponse.
 // Admin avec le drapeau CONVERSATIONS : MessagerieFil (un fil par élève) à
 // la place de Messagerie.
+// Élève avec le drapeau CONVERSATIONS : redirigé vers /conversations (la
+// liste de questions ne sert plus qu'en retour arrière, drapeau coupé).
 // En-tête et bouton « Suivi » : layout.tsx.
 export default async function ForumPage({
   searchParams,
@@ -22,6 +25,9 @@ export default async function ForumPage({
   searchParams: { [key: string]: string | string[] | undefined }
 }) {
   const { user, profile } = await getUser()
+  if (!isForumAdmin(profile?.role) && voitConversations(user.id, profile?.role)) {
+    redirect('/conversations')
+  }
   const brut = Array.isArray(searchParams.filtre) ? searchParams.filtre[0] : searchParams.filtre
   const filtre: FiltreListe = brut === 'toutes' ? 'toutes' : 'sans-reponse'
 
