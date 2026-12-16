@@ -54,6 +54,7 @@ export default function ConversationExercice({
             nomDe={(m) => (deLEleve(m) ? undefined : 'Vincent')}
             refLu={(m) => (estNonLu(m, moiId) ? refLu(m.id) : undefined)}
             onReessayer={(m) => fil.reessayer(m.clientId)}
+            afficherVu
           />
           {envoye && (
             <p ref={noteRef} className="text-[13px] leading-5 text-[#6B6D80]">

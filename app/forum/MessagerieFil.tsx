@@ -28,6 +28,9 @@ import type { Feuille } from './types'
 //   son pseudo ; « Retirer » sous un message publié, ⋮ → Supprimer), zone de
 //   réponse sur une ligne. En bas : « Écrire dans Général ».
 // - Lu : messages de l'élève marqués lus une fois à l'écran (1 s).
+// - « Vu » dans l'en-tête d'un bloc qui attend : fil_marquer_vu sur tout le
+//   fil de l'élève ; la ligne quitte « à répondre », le bloc se replie. Si
+//   l'élève réécrit, il revient en attente.
 
 const AMBRE = { fond: '#FEF3C7', texte: '#92400E' }
 
@@ -54,7 +57,7 @@ function trier(resumes: ResumeFil[]): ResumeFil[] {
 }
 
 export default function MessagerieFil({ feuilles, userId }: { feuilles: Feuille[]; userId: string }) {
-  const { resumes, pseudos, pret, erreur } = useResumes(true)
+  const { resumes, pseudos, pret, erreur, marquerVu } = useResumes(true)
   const [eleveId, setEleveId] = useState<string | null>(null)
   const titres = useMemo(() => new Map(feuilles.map((f) => [f.id, f.titre])), [feuilles])
 
@@ -112,6 +115,7 @@ export default function MessagerieFil({ feuilles, userId }: { feuilles: Feuille[
             moiId={userId}
             reference={reference}
             onRetour={() => setEleveId(null)}
+            onVu={() => marquerVu(eleveId)}
           />
         ) : (
           <div className="flex h-full items-center justify-center bg-[#F4F2F8] text-sm font-semibold text-[#5B5D6E]">
@@ -191,12 +195,15 @@ function PanneauEleve({
   moiId,
   reference,
   onRetour,
+  onVu,
 }: {
   eleveId: string
   nom: string
   moiId: string
   reference: (feuilleId: string | null, numero: number | null) => string
   onRetour: () => void
+  // Après « Vu » : la ligne de l'élève quitte « à répondre ».
+  onVu: () => void
 }) {
   const fil = useFil(eleveId, moiId)
   const refLu = useMarquerLuQuandVisible(fil.marquerLus)
@@ -251,6 +258,18 @@ function PanneauEleve({
     }
   }
 
+  // « Vu » : effet immédiat (ligne, pastille, bloc replié), puis la base.
+  async function vu(cle: CleBloc) {
+    setErreur(null)
+    setOuverts((o) => {
+      const suite = new Set(o)
+      suite.delete(cle)
+      return suite
+    })
+    onVu()
+    setErreur(await fil.marquerVu())
+  }
+
   async function supprimer(m: MessageFil) {
     if (!window.confirm('Supprimer ce message ? Il disparaîtra aussi chez l’élève.')) return
     setErreur(await fil.supprimer(m.id))
@@ -301,6 +320,7 @@ function PanneauEleve({
                   publier={fil.publier}
                   retirer={fil.retirerPublication}
                   supprimer={supprimer}
+                  onVu={() => vu(b.cle)}
                 />
               ))}
             </>
@@ -330,6 +350,7 @@ function BlocAdmin({
   publier,
   retirer,
   supprimer,
+  onVu,
 }: {
   bloc: BlocFil
   titre: string
@@ -343,6 +364,7 @@ function BlocAdmin({
   publier: (ids: string[]) => Promise<string | null>
   retirer: (ids: string[]) => Promise<string | null>
   supprimer: (m: MessageFil) => void
+  onVu: () => void
 }) {
   const [enonce, setEnonce] = useState(false)
   // Mode publication : messages cochés (null : mode fermé).
@@ -396,6 +418,19 @@ function BlocAdmin({
           <Chevron ouvert />
           <span className="min-w-0 flex-1 truncate text-sm font-bold text-[#1E2233]">{titre}</span>
         </button>
+        {bloc.attendVincent && (
+          <button
+            type="button"
+            onClick={onVu}
+            title="Marquer comme vu, sans répondre"
+            className="flex items-center gap-1 text-[13px] font-bold text-[#6B6D80] hover:text-[#1E2233]"
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M20 6L9 17l-5-5" />
+            </svg>
+            Vu
+          </button>
+        )}
         {exercice && (
           <>
             <button type="button" onClick={() => setEnonce((v) => !v)} className="text-[13px] font-bold text-[#6D28D9] hover:underline">

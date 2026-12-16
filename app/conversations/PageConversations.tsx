@@ -286,6 +286,7 @@ function Bloc({
         nomDe={(m) => (deLEleve(m) ? undefined : 'Vincent')}
         refLu={refLu}
         onReessayer={onReessayer}
+        afficherVu
       />
       {avecNote && (
         <p data-note-envoi className="text-[13px] leading-5 text-[#6B6D80]">

@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react'
 import MathText from '../MathText'
 import { PhotosMessage } from '../../forum/PhotosMessage'
+import { messageVuParVincent } from '@/lib/fil/regles'
 import type { MessageFil as Message } from '@/lib/fil/types'
 
 // Bulles des Conversations (ACT-127), réutilisées par l'écran Exercice, la
@@ -133,6 +134,8 @@ export default function MessageFil({
 // Liste de bulles : heure sous le dernier message d'une série du même auteur
 // (ou avant un écart de plus de 10 minutes) ; espacement réduit dans une série.
 // Chaque message porte data-message-id (défilement jusqu'à un message).
+// afficherVu (côté élève) : « Vu par Vincent » sous le dernier message de
+// l'élève s'il a été vu et qu'aucune réponse de Vincent ne le suit.
 export function ListeMessagesFil({
   messages,
   moiId,
@@ -140,6 +143,7 @@ export function ListeMessagesFil({
   refLu,
   onReessayer,
   extra,
+  afficherVu = false,
 }: {
   messages: Message[]
   moiId: string
@@ -149,7 +153,9 @@ export function ListeMessagesFil({
   onReessayer?: (m: Message) => void
   // Admin : case à cocher (avant) et outils sous la bulle, par message.
   extra?: (m: Message) => { avant?: ReactNode; outils?: ReactNode } | undefined
+  afficherVu?: boolean
 }) {
+  const idVu = afficherVu ? messageVuParVincent(messages) : null
   return (
     <div className="flex flex-col">
       {messages.map((m, i) => {
@@ -173,6 +179,7 @@ export function ListeMessagesFil({
               avant={x?.avant}
               outils={x?.outils}
             />
+            {m.id === idVu && <p className="mt-0.5 px-1 text-right text-[11px] text-[#8A8B9B]">Vu par Vincent</p>}
           </div>
         )
       })}

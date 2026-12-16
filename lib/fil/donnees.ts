@@ -27,6 +27,7 @@ export function versMessage(l: LigneFil): MessageFil {
     imageUrls: l.image_urls ?? [],
     luAt: l.lu_at,
     publieAt: l.publie_at,
+    traiteAt: l.traite_at ?? null,
     createdAt: l.created_at,
     envoi: 'envoye',
   }
@@ -163,6 +164,15 @@ export async function envoyer(supabase: Client, envoi: EnvoiFil): Promise<Messag
 export async function marquerLus(supabase: Client, ids: string[]): Promise<void> {
   if (ids.length === 0) return
   const { error } = await supabase.rpc('fil_marquer_lus', { p_ids: ids })
+  if (error) throw new Error(error.message)
+}
+
+// « Vu » (admin) : RPC fil_marquer_vu, sur tout le fil de l'élève (sans
+// p_feuille_id ni p_numero) : traite_at = now() et lu_at s'il est vide sur ses
+// messages pas encore traités. Le fil quitte « à répondre » jusqu'au prochain
+// message de l'élève.
+export async function marquerVu(supabase: Client, eleveId: string): Promise<void> {
+  const { error } = await supabase.rpc('fil_marquer_vu', { p_eleve_id: eleveId })
   if (error) throw new Error(error.message)
 }
 

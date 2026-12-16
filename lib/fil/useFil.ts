@@ -7,6 +7,7 @@ import {
   chargerFil,
   envoyer as envoyerFil,
   marquerLus as marquerLusFil,
+  marquerVu as marquerVuFil,
   preparerEnvoi,
   publier as publierFil,
   retirerPublication as retirerPublicationFil,
@@ -28,8 +29,8 @@ import type { BlocFil, EnvoiFil, LigneFil, MessageFil } from './types'
 //   et reessayer() le renvoie avec le même client_id.
 // eleveId null : inerte (aucune requête). moiId : utilisateur connecté (auteur
 // des envois, calcul des non lus).
-// Admin : publier / retirerPublication / supprimer (appliqués tout de suite ;
-// renvoient un message d'erreur ou null).
+// Admin : publier / retirerPublication / supprimer / marquerVu (appliqués tout
+// de suite ; renvoient un message d'erreur ou null).
 
 type Etat = 'inactif' | 'connexion' | 'connecte' | 'erreur'
 
@@ -191,6 +192,7 @@ export function useFil(eleveId: string | null, moiId: string | null) {
         imageUrls: [],
         luAt: null,
         publieAt: null,
+        traiteAt: null,
         createdAt: envoi.creeLe,
         envoi: 'en_cours',
         nbPhotosEnAttente: envoi.fichiers.length,
@@ -276,6 +278,25 @@ export function useFil(eleveId: string | null, moiId: string | null) {
     [moiId, supabase, recharger],
   )
 
+  // « Vu » (admin) : messages de l'élève pas encore traités affichés traités
+  // (et lus) tout de suite ; en cas d'erreur, relecture de l'état réel.
+  const marquerVu = useCallback(async (): Promise<string | null> => {
+    if (!eleveId) return 'Fil inactif.'
+    const maintenant = new Date().toISOString()
+    setServeur((liste) =>
+      liste.map((m) =>
+        m.auteurId === m.eleveId && !m.traiteAt ? { ...m, traiteAt: maintenant, luAt: m.luAt ?? maintenant } : m,
+      ),
+    )
+    try {
+      await marquerVuFil(supabase, eleveId)
+      return null
+    } catch (e) {
+      recharger()
+      return (e as Error).message
+    }
+  }, [eleveId, supabase, recharger])
+
   const publier = useCallback(
     async (ids: string[]): Promise<string | null> => {
       try {
@@ -342,6 +363,7 @@ export function useFil(eleveId: string | null, moiId: string | null) {
     reessayer,
     abandonner,
     marquerLus,
+    marquerVu,
     publier,
     retirerPublication,
     supprimer,

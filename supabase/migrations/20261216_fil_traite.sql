@@ -1,0 +1,15 @@
+-- Déjà appliqué en production le 16/12/2026 — ne pas rejouer.
+--
+-- Conversations (ACT-127) : bouton « Vu » de la messagerie admin.
+-- Fichier de trace seulement : les changements ci-dessous ont été faits
+-- directement en base ; ce fichier n'en contient pas le SQL.
+--
+-- - colonne fil_message.traite_at : date à laquelle un message de l'élève
+--   a été marqué « Vu » par l'admin ; il n'attend plus de réponse.
+-- - fil_resume.attend_reponse et la vue fil_a_repondre excluent les fils
+--   dont le dernier message de l'élève a traite_at non nul. Si l'élève
+--   réécrit, son nouveau message (traite_at nul) remet le fil en attente.
+-- - RPC fil_marquer_vu(p_eleve_id uuid, p_feuille_id, p_numero) :
+--   p_feuille_id et p_numero sont facultatifs (non utilisés par l'app). Met
+--   traite_at = now(), et lu_at = now() s'il est vide, sur tous les messages
+--   de l'élève pas encore traités de son fil.

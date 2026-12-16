@@ -10,6 +10,8 @@ import type { ResumeFil } from './types'
 // changement relit fil_resume, au plus une fois toutes les 2 s (la dernière
 // relecture demandée est faite à la fin du délai) ; relue aussi au retour
 // sur l'onglet et au focus. actif false : inerte.
+// marquerVu(eleveId) : après « Vu », la ligne quitte « à répondre » tout de
+// suite, avant la relecture.
 
 const DELAI_MS = 2000
 
@@ -87,5 +89,13 @@ export function useResumes(actif: boolean) {
     }
   }, [actif, supabase, lire, demander])
 
-  return { resumes, pseudos, pret, erreur, relire: demander }
+  const marquerVu = useCallback(
+    (eleveId: string) => {
+      setResumes((liste) => liste.map((r) => (r.eleveId === eleveId ? { ...r, attendReponse: false } : r)))
+      demander()
+    },
+    [demander],
+  )
+
+  return { resumes, pseudos, pret, erreur, relire: demander, marquerVu }
 }

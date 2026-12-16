@@ -3,7 +3,9 @@
 // est rattaché à un exercice (feuille + numéro) ou au bloc « Général »
 // (feuille et numéro tous deux null).
 // Auteur : l'élève (auteur_id = eleve_id) ou Vincent (tout autre auteur, un
-// admin) ; lu_at : vu par le destinataire ; publie_at : publié sous l'énoncé.
+// admin) ; lu_at : vu par le destinataire ; publie_at : publié sous l'énoncé ;
+// traite_at : message de l'élève marqué « Vu » par l'admin (fil_marquer_vu),
+// qui n'attend plus de réponse.
 
 // Ligne telle que lue en base.
 export type LigneFil = {
@@ -17,11 +19,12 @@ export type LigneFil = {
   client_id: string
   lu_at: string | null
   publie_at: string | null
+  traite_at: string | null
   created_at: string
 }
 
 export const COLONNES_FIL =
-  'id, eleve_id, auteur_id, feuille_id, numero_exercice, contenu, image_urls, client_id, lu_at, publie_at, created_at'
+  'id, eleve_id, auteur_id, feuille_id, numero_exercice, contenu, image_urls, client_id, lu_at, publie_at, traite_at, created_at'
 
 // envoye : ligne du serveur ; en_cours / erreur : message affiché tout de
 // suite, avant la confirmation du serveur (remplacé par la ligne du serveur,
@@ -40,6 +43,7 @@ export type MessageFil = {
   imageUrls: string[]
   luAt: string | null
   publieAt: string | null
+  traiteAt: string | null
   createdAt: string
   envoi: EtatEnvoi
   // Message de l'erreur d'envoi (envoi = 'erreur').
@@ -59,7 +63,8 @@ export type BlocFil = {
   messages: MessageFil[]
   // Messages des autres, confirmés, pas encore vus par moi.
   nonLus: number
-  // Dernier message du bloc écrit par l'élève : Vincent doit répondre.
+  // Dernier message du bloc écrit par l'élève et pas marqué « Vu » : Vincent
+  // doit répondre.
   attendVincent: boolean
   // Date du dernier message (tri des blocs).
   dernierAt: string

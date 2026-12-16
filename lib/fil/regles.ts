@@ -30,6 +30,12 @@ function compte(m: MessageFil): boolean {
   return m.envoi !== 'erreur'
 }
 
+// Dernier message d'un bloc ou du fil : il attend Vincent s'il vient de
+// l'élève et n'a pas été marqué « Vu » (même règle que fil_resume.attend_reponse).
+function attend(dernier: MessageFil): boolean {
+  return deLEleve(dernier) && dernier.traiteAt === null
+}
+
 // Blocs par exercice + Général ; chacun du plus ancien au plus récent, les
 // blocs triés par dernier message (le plus récent en bas).
 export function grouperEnBlocs(messages: MessageFil[], moiId: string): BlocFil[] {
@@ -51,7 +57,7 @@ export function grouperEnBlocs(messages: MessageFil[], moiId: string): BlocFil[]
       numero: cle === CLE_GENERAL ? null : dernier.numero,
       messages: tries,
       nonLus: tries.filter((m) => estNonLu(m, moiId)).length,
-      attendVincent: comptes.length > 0 && deLEleve(comptes[comptes.length - 1]),
+      attendVincent: comptes.length > 0 && attend(comptes[comptes.length - 1]),
       dernierAt: dernier.createdAt,
     })
   })
@@ -82,14 +88,26 @@ export function dernierNonLu(messages: MessageFil[], moiId: string): MessageFil 
   return dernier
 }
 
-// Le fil attend Vincent : son dernier message vient de l'élève (même règle
-// que la vue fil_a_repondre).
+// Le fil attend Vincent : son dernier message vient de l'élève et n'est pas
+// marqué « Vu » (même règle que la vue fil_a_repondre).
 export function filAttend(messages: MessageFil[]): boolean {
   let dernier: MessageFil | null = null
   for (const m of messages) {
     if (compte(m) && (!dernier || parDate(m, dernier) > 0)) dernier = m
   }
-  return dernier !== null && deLEleve(dernier)
+  return dernier !== null && attend(dernier)
+}
+
+// « Vu par Vincent » (côté élève) : id du dernier message du bloc s'il vient
+// de l'élève, est confirmé et a été vu (lu_at) ; sinon null (aucune réponse
+// de Vincent ne doit le suivre).
+export function messageVuParVincent(messages: MessageFil[]): string | null {
+  let dernier: MessageFil | null = null
+  for (const m of messages) {
+    if (compte(m) && (!dernier || parDate(m, dernier) > 0)) dernier = m
+  }
+  if (!dernier || !deLEleve(dernier) || dernier.envoi !== 'envoye' || !dernier.luAt) return null
+  return dernier.id
 }
 
 // Bloc déplié : réponse non lue, ou attend Vincent, ou exercice en cours.
