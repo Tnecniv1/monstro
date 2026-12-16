@@ -25,6 +25,7 @@ export const LIBELLES_AUTOMATIQUES = {
   relance_eleve: 'Relance élève (J+2) envoyée',
   alerte_parents: 'Alerte parents (J+3) envoyée',
   reprise_parents: 'Message de reprise envoyé aux parents',
+  client_a1: 'Message A1 envoyé au client',
 } as const
 
 export type LigneWhatsApp = {

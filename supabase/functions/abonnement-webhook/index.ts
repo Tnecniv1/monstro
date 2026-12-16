@@ -14,6 +14,33 @@ const supabase = createClient(
   Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
 );
 
+// ACT-128 : message A1 au client, envoyé par l'app Next (route /api/cron/client-a1).
+declare const EdgeRuntime: { waitUntil(promesse: Promise<unknown>): void };
+
+// Appel en arrière-plan (waitUntil) : Stripe reçoit sa réponse sans attendre, et aucune erreur
+// ici ne peut faire échouer le webhook. Un appel perdu est rattrapé par le cron horaire des relances.
+function declencherClientA1(eleveId: string) {
+  const base = Deno.env.get("MONSTRO_APP_URL");
+  const secret = Deno.env.get("CRON_SECRET");
+  if (!base || !secret) {
+    console.warn("[client A1] MONSTRO_APP_URL ou CRON_SECRET absent : rattrapage par le cron");
+    return;
+  }
+  const appel = fetch(`${base.replace(/\/+$/, "")}/api/cron/client-a1`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ eleveId }),
+    signal: AbortSignal.timeout(60_000),
+  })
+    .then(async (rep) => console.log("[client A1]", eleveId, rep.status, await rep.text()))
+    .catch((e) => console.error("[client A1] appel échoué", eleveId, String(e?.message ?? e)));
+  try {
+    EdgeRuntime.waitUntil(appel);
+  } catch {
+    // waitUntil indisponible : l'appel continue tant que l'instance vit, le cron rattrape sinon
+  }
+}
+
 serve(async (req) => {
   const signature = req.headers.get("Stripe-Signature");
   const body = await req.text(); // corps brut, obligatoire pour vérifier la signature
@@ -84,6 +111,19 @@ serve(async (req) => {
 
         if (resiliationError) {
           throw new Error(`resiliation_programmee non enregistrée: ${resiliationError.message}`);
+        }
+
+        // ACT-128 : élève abonné → message A1 au client (idempotent côté app : un seul envoi
+        // même si « created » et « updated » déclenchent tous les deux).
+        try {
+          const { data: profil } = await supabase
+            .from("user_profile")
+            .select("plan")
+            .eq("id", userId)
+            .maybeSingle();
+          if (profil?.plan === "abonne") declencherClientA1(userId);
+        } catch (e) {
+          console.error("[client A1] plan illisible", userId, String((e as Error)?.message ?? e));
         }
 
         break;

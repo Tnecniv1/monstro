@@ -1,6 +1,7 @@
 // Relances WhatsApp automatiques (lib/relances/relances.ts), appelées toutes les heures par un
 // Cron Job Render. Protégées par CRON_SECRET (en-tête « Authorization: Bearer <secret> »).
-// - À chaque appel : bienvenue des nouveaux abonnés.
+// - À chaque appel : message A1 au client (ACT-128, filet de sécurité du webhook Stripe), puis
+//   bienvenue des nouveaux abonnés.
 // - À l'appel de 16 h 30 heure de Paris seulement : vérification des absences. Render planifie en
 //   UTC ; avec « 30 * * * * », un appel tombe chaque jour à 16 h 30 de Paris, heure d'été comme
 //   d'hiver. La fenêtre [16 h 30, 17 h 30[ ne contient qu'un appel horaire.
@@ -16,6 +17,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import { NextResponse, type NextRequest } from 'next/server'
 import { maintenantParis } from '@/lib/agora/planning'
+import { traiterClientsA1EnAttente } from '@/lib/client/clientA1'
 import { configurationManquante, executerRelances } from '@/lib/relances/relances'
 import { createAdminClient } from '@/lib/supabase/admin'
 
@@ -70,7 +72,10 @@ async function traiter(req: NextRequest) {
   }
 
   try {
-    const issue = await executerRelances(createAdminClient(), {
+    const supabase = createAdminClient()
+    // ACT-128 avant la bienvenue : le référent client doit exister pour qu'elle le voie. Ne lève jamais.
+    const clientsA1 = await traiterClientsA1EnAttente(supabase, eleveId)
+    const issue = await executerRelances(supabase, {
       aujourdhui: dateSimulee ?? maintenant.date,
       dryRun,
       verificationQuotidienne,
@@ -81,7 +86,7 @@ async function traiter(req: NextRequest) {
       '[cron relances]',
       JSON.stringify({ aujourdhui: issue.aujourdhui, dryRun, verificationQuotidienne, heureParis, bilan: issue.bilan }),
     )
-    return NextResponse.json({ heureParis, ...issue })
+    return NextResponse.json({ heureParis, clientsA1, ...issue })
   } catch (e) {
     console.error('[cron relances]', (e as Error).message)
     return NextResponse.json({ erreur: (e as Error).message }, { status: 500 })

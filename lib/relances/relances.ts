@@ -35,7 +35,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { chargerEligibiliteAgora } from '@/lib/agora/eligibilite'
 import { decalerJours, maintenantParis } from '@/lib/agora/planning'
-import { estEleveLuiMeme } from '@/lib/relances/eleveLuiMeme'
+import { estEleveLuiMeme, memeNumero } from '@/lib/relances/eleveLuiMeme'
 import { SITE_URL } from '@/lib/site'
 import { normaliserTelephone } from '@/lib/telephone'
 import { envoyerModeleWhatsApp } from '@/lib/twilio/envoi'
@@ -346,6 +346,8 @@ const prenomEleve = (p: Profil, defaut: string) => p.prenom?.trim() || p.pseudo?
  * RELANCES_BIENVENUE_DEPUIS (mise en service) : un élève gratuit qui s'abonne plus tard la reçoit,
  * les abonnés antérieurs non. Sans numéro valide, rien n'est enregistré : elle partira dès que
  * l'élève aura renseigné son téléphone.
+ * ACT-128 : pas de bienvenue si le numéro de l'élève est celui de son référent client (le client a
+ * déjà reçu A1 sur ce numéro). Rien n'est enregistré : revérifié à chaque appel.
  */
 async function traiterBienvenues(ctx: Contexte, profils: Profil[]) {
   const depuis = process.env.RELANCES_BIENVENUE_DEPUIS
@@ -364,9 +366,23 @@ async function traiterBienvenues(ctx: Contexte, profils: Profil[]) {
   if (error) throw new Error(`abonnements illisibles : ${error.message}`)
   const nouveaux = new Set(((abonnements ?? []) as { user_id: string }[]).map((a) => a.user_id))
 
+  // Numéro du référent client de chaque abonné (un seul par élève : index unique)
+  const { data: liensClient, error: errClient } = await ctx.supabase
+    .from('referent_eleve')
+    .select('eleve_id, referent(telephone)')
+    .eq('est_client', true)
+    .in('eleve_id', abonnes.map((p) => p.id))
+  if (errClient) throw new Error(`référents clients illisibles : ${errClient.message}`)
+  const telClient = new Map<string, string | null>()
+  for (const l of (liensClient ?? []) as { eleve_id: string; referent: unknown }[]) {
+    const r = (Array.isArray(l.referent) ? l.referent[0] : l.referent) as { telephone: string | null } | null
+    telClient.set(l.eleve_id, r?.telephone ?? null)
+  }
+
   for (const p of abonnes.filter((x) => nouveaux.has(x.id))) {
     const deja = await lignesRelance(ctx, p.id, ['bienvenue'])
     if (deja.length > 0) continue // déjà accueilli : silencieux, ce cas revient à chaque appel
+    if (memeNumero(p.telephone, telClient.get(p.id))) continue // numéro du client : silencieux aussi
 
     const base = { eleveId: p.id, eleve: nomEleve(p), etape: 'bienvenue' as const }
     // Rien n'est enregistré : la bienvenue partira si l'exclusion est levée
