@@ -10,11 +10,29 @@ import { chargerPositionAction } from './suiviActions'
 // inscrits du nouvel onboarding, dans la même grille.
 // Défile horizontalement sous 880 px.
 
-const ETAPES = ['Objectif', 'QCM de positionnement', 'Référent', 'Script #1', '1er entraînement', '1re session', '1er entraînement validé']
-const COLONNES = '200px repeat(7, minmax(64px, 1fr)) 120px'
+const ETAPES = [
+  'Moment fixé',
+  'Objectif',
+  'QCM de positionnement',
+  'Référent',
+  'Script #1',
+  '1er entraînement',
+  '1re session',
+  'Séance au moment fixé',
+  '1er entraînement validé',
+]
+const COLONNES = `200px repeat(${ETAPES.length}, minmax(64px, 1fr)) 120px`
 const FUSEAU = 'Europe/Paris'
 
 const PLANS: Record<string, string> = { abonne: 'Abonné', essai: 'Essai', classe: 'Classe', gratuit: 'Gratuit' }
+
+// Moment fixé (étape 0) : « 19/12/2026 à 18h45 » (« à 9h05 »), heure de Paris.
+function dateEtape(valeur: string, i: number): string {
+  if (i !== 0) return dateLongue(valeur)
+  const heure = new Date(valeur).toLocaleTimeString('fr-FR', { timeZone: FUSEAU, hour: '2-digit', minute: '2-digit' })
+  const [h, mi] = heure.split(':')
+  return `${dateLongue(valeur)} à ${Number(h)}h${mi}`
+}
 
 // « 28/11/2026 » ; une date seule (session) est affichée telle quelle.
 function dateLongue(valeur: string): string {
@@ -95,8 +113,8 @@ export default async function VuePosition() {
                   {e.etapes.map((date, i) => (
                     <span key={ETAPES[i]} className="flex justify-center">
                       <span
-                        title={date ? `${ETAPES[i]} : ${dateLongue(date)}` : undefined}
-                        aria-label={date ? `${ETAPES[i]} : ${dateLongue(date)}` : `${ETAPES[i]} : non fait`}
+                        title={date ? `${ETAPES[i]} : ${dateEtape(date, i)}` : undefined}
+                        aria-label={date ? `${ETAPES[i]} : ${dateEtape(date, i)}` : `${ETAPES[i]} : non fait`}
                         className={`h-[22px] w-full max-w-[64px] rounded-[6px] ${date ? 'bg-[#6D28D9]' : 'border border-[#D9D9E0] bg-white'}`}
                       />
                     </span>
