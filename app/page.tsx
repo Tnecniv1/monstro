@@ -15,7 +15,7 @@ import ProchaineAction, { type EtatProchaineAction } from './components/accueil/
 import { chargerParcoursEleve } from '@/lib/parcours/charger'
 import { joursRestants } from '@/lib/parcours/progression'
 import { evaluerParcours } from '@/lib/parcours/suggestion'
-import { voitNouvelEcranExercice } from '@/lib/featureFlags'
+import { voitConversations, voitNouvelEcranExercice } from '@/lib/featureFlags'
 import { redirect } from 'next/navigation'
 import { chargerEcranExercice } from './components/exercice/chargement'
 // Écran Exercice (en test) : code client chargé à la demande, seulement pour
@@ -75,6 +75,7 @@ export default async function HomePage({
           choix={choix}
           userId={user.id}
           isAdmin={profile?.role === 'admin'}
+          conversations={voitConversations(user.id, profile?.role)}
           donnees={donnees}
         />
       </AvecBarreOnglets>

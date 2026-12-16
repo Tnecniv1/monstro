@@ -7,9 +7,13 @@ import { useEffect, useRef, useState } from 'react'
 import { useFilQuestions } from '../../forum/FilQuestions'
 import { ajouterPhotos } from '../../forum/PhotosMessage'
 import { TICKET_COLUMNS } from '../../forum/types'
+import { cleBloc } from '@/lib/fil/regles'
+import { useFilContexte } from '../FilProvider'
 import AnneauPixels from './AnneauPixels'
+import BandeauReponse from './BandeauReponse'
 import { useBarreExercice } from './BarreExerciceProvider'
 import ChampQuestion from './ChampQuestion'
+import ConversationExercice from './ConversationExercice'
 import EnonceExercice, { SelecteurOnglet, type Onglet } from './EnonceExercice'
 import MenuSuivi, { type SuiteFermeture } from './MenuSuivi'
 import QuestionsExercice from './QuestionsExercice'
@@ -52,6 +56,13 @@ const Suggestion = dynamic(() => import('./Suggestion'), { ssr: false })
 // vide. Fermée sans commencer : l'écran montre le choix en aperçu.
 // Moins de 900 px : le menu du + est une feuille qui monte du bas.
 // Remonté (key, app/page.tsx) à chaque changement d'exercice affiché.
+// conversations (drapeau CONVERSATIONS, lib/featureFlags.ts) : sous l'énoncé,
+// ConversationExercice (fil_message, FilProvider activé ici) à la place des
+// questions du forum ; le champ du bas envoie dans le fil, rattaché à
+// l'exercice affiché. Sans le drapeau : l'ancien système, inchangé (et
+// useFilQuestions n'est alors pas utilisé : aucune requête ni lecture forum).
+// Tout en haut, BandeauReponse : réponse de Vincent non lue sur un autre
+// exercice.
 
 const VERT = '#16784C'
 const VERT_FOND = '#E7F6EE'
@@ -67,9 +78,12 @@ export default function EcranExercice({
   isAdmin,
   donnees,
   choix,
+  conversations = false,
 }: {
   userId: string
   isAdmin: boolean
+  // Drapeau CONVERSATIONS (lib/featureFlags.ts) pour ce compte.
+  conversations?: boolean
   donnees: DonneesEcran
   // ?choix= de l'adresse (aperçu choisi dans Suggestion).
   choix: { feuilleId: string; exo: number } | null
@@ -236,12 +250,14 @@ export default function EcranExercice({
   const avecCorrection = !!affiche && (enLecture || !!affiche.entrainement) && aUneCorrection(affiche)
   const ongletAffiche = avecCorrection ? onglet : 'enonce'
 
+  // Ancien système : inerte avec le drapeau CONVERSATIONS (aucun ticket
+  // chargé, donc rien de marqué lu dans forum_lecture).
   const fil = useFilQuestions({
     userId,
     isAdmin,
-    cle: affiche ? `${affiche.feuilleId}:${affiche.exo}` : 'aucun',
+    cle: conversations ? 'conversations' : affiche ? `${affiche.feuilleId}:${affiche.exo}` : 'aucun',
     chargerTickets: (supabase) =>
-      affiche
+      affiche && !conversations
         ? supabase
             .from('forum_tickets')
             .select(TICKET_COLUMNS)
@@ -252,6 +268,30 @@ export default function EcranExercice({
             .order('created_at', { ascending: false })
         : Promise.resolve({ data: [] }),
   })
+
+  // Conversations : fil de l'utilisateur (FilProvider), activé ici.
+  const filConversations = useFilContexte()
+  const { activer: activerFil } = filConversations
+  useEffect(() => {
+    if (conversations) activerFil(userId, isAdmin ? 'admin' : null)
+  }, [conversations, activerFil, userId, isAdmin])
+  const cleAffiche = affiche ? cleBloc(affiche.feuilleId, affiche.exo) : null
+  // Exercice sur lequel un message vient d'être envoyé (délai de réponse
+  // affiché jusqu'au changement d'exercice).
+  const [envoyeSur, setEnvoyeSur] = useState<string | null>(null)
+
+  async function envoyerConversation(texte: string, images: File[]): Promise<string | null> {
+    if (!affiche) return 'Aucun exercice affiché.'
+    const cle = cleBloc(affiche.feuilleId, affiche.exo)
+    const err = await filConversations.envoyer({
+      feuilleId: affiche.feuilleId,
+      numero: affiche.exo,
+      contenu: texte,
+      fichiers: images,
+    })
+    if (err === null) setEnvoyeSur(cle)
+    return err
+  }
 
   const libelleRetour = exercice?.entrainement ? 'Revenir à l’exercice en cours' : 'Revenir à l’exercice du jour'
 
@@ -295,7 +335,16 @@ export default function EcranExercice({
         </div>
         <EnonceExercice exercice={affiche} titre={titre} onglet={ongletAffiche} />
         <div className="mt-10">
-          <QuestionsExercice fil={fil} userId={userId} isAdmin={isAdmin} lecture={enLecture} />
+          {conversations ? (
+            <ConversationExercice
+              feuilleId={affiche.feuilleId}
+              numero={affiche.exo}
+              moiId={userId}
+              envoye={envoyeSur !== null && envoyeSur === cleAffiche}
+            />
+          ) : (
+            <QuestionsExercice fil={fil} userId={userId} isAdmin={isAdmin} lecture={enLecture} />
+          )}
         </div>
       </>
     )
@@ -314,7 +363,10 @@ export default function EcranExercice({
       </header>
 
       <div className="defilement-fin min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <main className="mx-auto w-full max-w-[720px] px-5 pb-8 grand:px-6">{contenu}</main>
+        <main className="mx-auto w-full max-w-[720px] px-5 pb-8 grand:px-6">
+          {conversations && <BandeauReponse affiche={affiche ? { feuilleId: affiche.feuilleId, exo: affiche.exo } : null} />}
+          {contenu}
+        </main>
       </div>
 
       {affiche && (
@@ -328,6 +380,7 @@ export default function EcranExercice({
                 userId={userId}
                 fil={fil}
                 placeholder={`Une autre question sur ${titre}…`}
+                envoyerMessage={conversations ? envoyerConversation : undefined}
               />
             ) : (
               <>
@@ -379,6 +432,7 @@ export default function EcranExercice({
                     setErreurPhoto(null)
                   }}
                   plusRef={plusRef}
+                  envoyerMessage={conversations ? envoyerConversation : undefined}
                   // + : suivi de l'entraînement en cours ; exercice pas encore
                   // commencé : Suggestion.
                   onPlus={enCours ? () => (menu ? fermerMenu.current() : setMenu(true)) : ouvrirSuggestion}

@@ -7,6 +7,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import Avatar from '../Avatar'
 import PastilleCompteur from '../PastilleCompteur'
+import { useFilContexte } from '../FilProvider'
+import { cleBloc, nonLusParExercice } from '@/lib/fil/regles'
 import { useBarreExercice } from './BarreExerciceProvider'
 import { APP_STORE_URL } from '@/lib/appStore'
 import { formatDuree, grouperHistorique, titreExercice, type LigneHistorique } from './donnees'
@@ -20,6 +22,9 @@ import { formatDuree, grouperHistorique, titreExercice, type LigneHistorique } f
 // onChoisir : appelé à chaque lien suivi (ferme le tiroir sous 900 px).
 // Au-dessus du compte : « Télécharger l'app », QR code dans une petite
 // fenêtre (remplace le bandeau, masqué sur cet écran).
+// Conversations (FilProvider actif, drapeau CONVERSATIONS) : point violet sur
+// les lignes dont l'exercice a une réponse de Vincent non lue, à côté de la
+// pastille de l'état (réussi, échoué…).
 
 const GRIS_TITRE = '#5B5D6E'
 const VERT = '#16784C'
@@ -98,6 +103,13 @@ export default function ContenuBarre({
     }
   }, [menu])
 
+  // Exercices (feuille:numéro) avec une réponse non lue ; vide hors drapeau.
+  const fil = useFilContexte()
+  const nonLus = useMemo(
+    () => (fil.actif && fil.eleveId ? nonLusParExercice(fil.messages, fil.eleveId) : new Map<string, number>()),
+    [fil.actif, fil.eleveId, fil.messages],
+  )
+
   const q = recherche.trim().toLowerCase()
   const groupes = useMemo(() => {
     const filtrees = q
@@ -172,6 +184,7 @@ export default function ContenuBarre({
                     ligne={l}
                     titre={titreExercice(parcours, l.feuilleId, l.exo)}
                     affichee={l.id === idAffiche}
+                    reponseNonLue={(nonLus.get(cleBloc(l.feuilleId, l.exo)) ?? 0) > 0}
                     onChoisir={choisir}
                   />
                 </li>
@@ -300,11 +313,14 @@ function Ligne({
   ligne,
   titre,
   affichee,
+  reponseNonLue = false,
   onChoisir,
 }: {
   ligne: LigneHistorique
   titre: string
   affichee: boolean
+  // Réponse de Vincent non lue sur cet exercice (Conversations).
+  reponseNonLue?: boolean
   onChoisir: () => void
 }) {
   // Durée et erreurs en premier, abrégées (« 25 min · 5 err. »), la feuille
@@ -328,6 +344,11 @@ function Ligne({
         <span className="block truncate text-[15px] font-bold text-[#1E2233]">{titre}</span>
         <span className="mt-px block truncate text-xs text-[#6B6D80]">{morceaux.join(' · ')}</span>
       </span>
+      {reponseNonLue && (
+        <span className="h-2 w-2 shrink-0 rounded-full bg-[#6D28D9]" title="Réponse de Vincent non lue">
+          <span className="sr-only">Réponse de Vincent non lue</span>
+        </span>
+      )}
       <Pastille etat={ligne.etat} />
     </Link>
   )

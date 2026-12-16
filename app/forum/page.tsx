@@ -1,8 +1,11 @@
 import Link from 'next/link'
+import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { getUser } from '@/lib/supabase/getUser'
+import { voitConversations } from '@/lib/featureFlags'
 import ListeQuestions, { type FiltreListe } from './ListeQuestions'
 import Messagerie from './Messagerie'
+import MessagerieFil from './MessagerieFil'
 import { isForumAdmin } from './adminGate'
 import type { Feuille } from './types'
 
@@ -11,6 +14,10 @@ import type { Feuille } from './types'
 // de questions (ListeQuestions), une ligne par question, dépliée sur place
 // avec ses réponses et un champ pour répondre ; ?filtre=toutes : toutes les
 // questions ; sinon celles sans réponse.
+// Admin avec le drapeau CONVERSATIONS : MessagerieFil (un fil par élève) à
+// la place de Messagerie.
+// Élève avec le drapeau CONVERSATIONS : redirigé vers /conversations (la
+// liste de questions ne sert plus qu'en retour arrière, drapeau coupé).
 // En-tête et bouton « Suivi » : layout.tsx.
 export default async function ForumPage({
   searchParams,
@@ -18,6 +25,9 @@ export default async function ForumPage({
   searchParams: { [key: string]: string | string[] | undefined }
 }) {
   const { user, profile } = await getUser()
+  if (!isForumAdmin(profile?.role) && voitConversations(user.id, profile?.role)) {
+    redirect('/conversations')
+  }
   const brut = Array.isArray(searchParams.filtre) ? searchParams.filtre[0] : searchParams.filtre
   const filtre: FiltreListe = brut === 'toutes' ? 'toutes' : 'sans-reponse'
 
@@ -27,7 +37,11 @@ export default async function ForumPage({
   if (isForumAdmin(profile?.role)) {
     return (
       <main className="h-full">
-        <Messagerie feuilles={(feuilles ?? []) as Feuille[]} userId={user.id} />
+        {voitConversations(user.id, profile?.role) ? (
+          <MessagerieFil feuilles={(feuilles ?? []) as Feuille[]} userId={user.id} />
+        ) : (
+          <Messagerie feuilles={(feuilles ?? []) as Feuille[]} userId={user.id} />
+        )}
       </main>
     )
   }
