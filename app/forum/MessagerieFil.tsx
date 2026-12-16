@@ -21,13 +21,19 @@ import type { Feuille } from './types'
 //   à une relecture toutes les 2 s, et au retour sur l'onglet) : une ligne
 //   par élève, ceux qui attendent d'abord (le plus ancien en haut), puis les
 //   autres (le plus récent en haut). Pastille ambre = temps d'attente.
-// - Panneau : en-tête (pseudo, objectif), fil en blocs (récent en bas) ; seul
-//   un bloc qui attend une réponse est déplié d'office. Bloc déplié :
+// - Panneau : en-tête (pseudo, objectif), fil en blocs (récent en bas), tous
+//   repliés à l'ouverture, panneau défilé tout en bas. Pastille violette sur
+//   un bloc replié = il attend une réponse (dernier message de l'élève, sans
+//   traite_at). Clic : le bloc se déplie et le panneau défile jusqu'à sa fin
+//   (dernier message, zone de réponse juste dessous) ; second clic : replié.
+//   Nouveau message reçu : le bloc passe en bas, sans se déplier ; le panneau
+//   ne suit que s'il était déjà tout en bas. Bloc déplié :
 //   « Voir l'énoncé » (énoncé + correction), « Publier » (cases à cocher,
 //   « Publier la sélection »), messages (admin à droite, élève à gauche avec
 //   son pseudo ; « Retirer » sous un message publié, ⋮ → Supprimer), zone de
 //   réponse sur une ligne. En bas : « Écrire dans Général ».
-// - Lu : messages de l'élève marqués lus une fois à l'écran (1 s).
+// - Lu : messages de l'élève marqués lus une fois à l'écran (1 s) ; ne sert
+//   plus qu'au « Vu par Vincent » côté élève.
 // - « Vu » dans l'en-tête d'un bloc qui attend : fil_marquer_vu sur tout le
 //   fil de l'élève ; la ligne quitte « à répondre », le bloc se replie. Si
 //   l'élève réécrit, il revient en attente.
@@ -222,38 +228,55 @@ function PanneauEleve({
     }
   }, [eleveId])
 
-  // Dépliés : d'office les blocs qui attendent une réponse (à l'ouverture,
-  // puis dès qu'un bloc se met à attendre) ; ensuite au clic.
+  // Dépliés : au clic seulement (tous repliés à l'ouverture).
   const [ouverts, setOuverts] = useState<Set<CleBloc>>(() => new Set())
-  const attendaient = useRef<Set<CleBloc> | null>(null)
-  useEffect(() => {
-    if (!fil.pret) return
-    const attendent = new Set(fil.blocs.filter((b) => b.attendVincent).map((b) => b.cle))
-    const avant = attendaient.current
-    const nouveaux = Array.from(attendent).filter((c) => !avant || !avant.has(c))
-    attendaient.current = attendent
-    if (nouveaux.length > 0) setOuverts((o) => new Set([...Array.from(o), ...nouveaux]))
-  }, [fil.pret, fil.blocs])
+  // Bloc dont la fin doit être amenée en bas du panneau (dépliage, envoi).
+  const [aMontrer, setAMontrer] = useState<CleBloc | null>(null)
+  // Panneau défilé tout en bas (mis à jour au défilement).
+  const enBas = useRef(true)
 
-  // Bas du fil à l'ouverture, puis à chaque nouveau message.
+  // Bas du fil à l'ouverture ; ensuite, à chaque nouveau message, seulement
+  // si le panneau était déjà tout en bas.
   const nbMessages = fil.messages.length
+  const premier = useRef(true)
   useLayoutEffect(() => {
     const el = zoneRef.current
-    if (el && fil.pret) el.scrollTop = el.scrollHeight
+    if (!el || !fil.pret) return
+    if (premier.current || enBas.current) el.scrollTop = el.scrollHeight
+    premier.current = false
   }, [fil.pret, nbMessages])
 
+  // Fin du bloc à montrer alignée sur le bas du panneau (dernier message et
+  // zone de réponse visibles), sans faire défiler la page autour.
+  useLayoutEffect(() => {
+    const zone = zoneRef.current
+    if (!aMontrer || !zone) return
+    const bloc = Array.from(zone.querySelectorAll<HTMLElement>('[data-bloc]')).find((e) => e.dataset.bloc === aMontrer)
+    if (bloc) zone.scrollTop += bloc.getBoundingClientRect().bottom + 16 - zone.getBoundingClientRect().bottom
+    setAMontrer(null)
+  }, [aMontrer, fil.blocs])
+
+  function surDefilement() {
+    const el = zoneRef.current
+    if (el) enBas.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+  }
+
   function basculer(cle: CleBloc) {
+    const ouvrir = !ouverts.has(cle)
     setOuverts((o) => {
       const suite = new Set(o)
-      if (suite.has(cle)) suite.delete(cle)
-      else suite.add(cle)
+      if (ouvrir) suite.add(cle)
+      else suite.delete(cle)
       return suite
     })
+    if (ouvrir) setAMontrer(cle)
   }
 
   function envoyerDans(feuilleId: string | null, numero: number | null) {
     return (texte: string, images: File[]) => {
-      setOuverts((o) => new Set(o).add(cleBloc(feuilleId, numero)))
+      const cle = cleBloc(feuilleId, numero)
+      setOuverts((o) => new Set(o).add(cle))
+      setAMontrer(cle)
       return fil.envoyer({ feuilleId, numero, contenu: texte, fichiers: images })
     }
   }
@@ -295,7 +318,7 @@ function PanneauEleve({
         </span>
       </header>
 
-      <div ref={zoneRef} className="defilement-fin min-h-0 flex-1 overflow-y-auto">
+      <div ref={zoneRef} onScroll={surDefilement} className="defilement-fin min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-[760px] space-y-2.5 px-4 py-4">
           {erreur && <p className="text-xs text-danger">{erreur}</p>}
           {!fil.pret ? (
@@ -401,7 +424,7 @@ function BlocAdmin({
         <Chevron ouvert={false} />
         <span className="min-w-0 flex-1 truncate text-sm font-bold text-[#1E2233]">{titre}</span>
         {publie && <IconePublie />}
-        {bloc.nonLus > 0 && <span className="h-2 w-2 shrink-0 rounded-full bg-[#6D28D9]" title="Message non lu" />}
+        {bloc.attendVincent && <span className="h-2 w-2 shrink-0 rounded-full bg-[#6D28D9]" title="Attend une réponse" />}
         <span className="shrink-0 text-xs text-[#6B6D80]">
           {n} message{n > 1 ? 's' : ''} · {dateCourte(bloc.dernierAt)}
         </span>
@@ -412,7 +435,7 @@ function BlocAdmin({
   const confirmes = (m: MessageFil) => m.envoi === 'envoye' && !m.id.startsWith('local:')
 
   return (
-    <section className="space-y-3 rounded-[14px] border border-[#ECECEF] bg-white px-3.5 pb-3.5 pt-1">
+    <section data-bloc={bloc.cle} className="space-y-3 rounded-[14px] border border-[#ECECEF] bg-white px-3.5 pb-3.5 pt-1">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <button type="button" onClick={onBasculer} aria-expanded className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2.5 text-left">
           <Chevron ouvert />
