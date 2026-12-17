@@ -1,6 +1,8 @@
+import Link from 'next/link'
 import { chargerSituationAction } from './suiviActions'
 
-// Vue Situation de /suivi : régularité des élèves (calcul dans
+// Vue Situation de /suivi : régularité des élèves ; le nom ouvre le bilan
+// de l'élève (/suivi/eleve/[id]) (calcul dans
 // suiviActions.ts, chargerSituationAction), relue à chaque chargement de la
 // vue. Une carte : en-tête (initiales des 14 derniers jours, « 10 derniers
 // jours »), puis une ligne par élève : nom et dernière activité, 14 cases
@@ -59,7 +61,12 @@ export default async function VueSituation() {
                   style={{ gridTemplateColumns: COLONNES }}
                 >
                   <span className="min-w-0 pr-3">
-                    <span className="block truncate text-[15px] font-bold text-[#1E2233]">{e.nom}</span>
+                    <Link
+                      href={`/suivi/eleve/${e.id}`}
+                      className="block truncate text-[15px] font-bold text-[#1E2233] hover:text-[#6D28D9] hover:underline"
+                    >
+                      {e.nom}
+                    </Link>
                     <span className="block truncate text-xs text-[#5B5D6E]">{derniereActivite(e.derniere, aujourdhui)}</span>
                   </span>
                   {e.actifs.map((actif, i) => (

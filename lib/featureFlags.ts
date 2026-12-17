@@ -20,3 +20,19 @@ export function voitNouvelEcranExercice(userId?: string | null): boolean {
   if (NOUVEL_ECRAN_EXERCICE_POUR_TOUS) return !!userId
   return !!userId && COMPTES_NOUVEL_ECRAN_EXERCICE.has(userId)
 }
+
+// Conversations élève ↔ Vincent (ACT-127, fil_message) : nouveau système
+// construit derrière ce drapeau, réservé à l'admin et aux comptes de test
+// pendant la construction. À la bascule (web + mobile le même jour) :
+// CONVERSATIONS_POUR_TOUS = true.
+const CONVERSATIONS_POUR_TOUS = true
+
+const COMPTES_CONVERSATIONS = new Set([
+  '627954a2-4abb-403d-b1c2-14e9e0054575', // compte de test (joue l'élève)
+])
+
+export function voitConversations(userId?: string | null, role?: string | null): boolean {
+  if (!userId) return false
+  if (CONVERSATIONS_POUR_TOUS) return true
+  return role === 'admin' || COMPTES_CONVERSATIONS.has(userId)
+}

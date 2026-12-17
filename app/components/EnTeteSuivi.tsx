@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 import { createClient } from '@/lib/supabase/server'
 import { compterARepondre, compterWhatsAppNonLus } from '@/lib/forum/compteurs'
+import { voitConversations } from '@/lib/featureFlags'
+import { compterFilsEnAttente } from '@/lib/fil/donnees'
 import BoutonPastille from './BoutonPastille'
 
 // En-tête partagé de /suivi, /forum et /data (pages indépendantes de l'app) :
@@ -9,6 +11,8 @@ import BoutonPastille from './BoutonPastille'
 // « Forum » (questions à répondre) et « Data », la page courante active.
 // Non-admin (élève sur /forum) : « MONSTRO · Forum », sans compteur.
 // Sous 768 px, les blocs passent à la ligne si la place manque.
+// Drapeau CONVERSATIONS : la pastille « Forum » compte les élèves dont le fil
+// attend une réponse (fil_resume), au lieu des questions du forum.
 
 export type PageSuivi = 'suivi' | 'forum' | 'data'
 
@@ -21,7 +25,9 @@ export default async function EnTeteSuivi({ page, selecteur }: { page: PageSuivi
     ? await supabase.from('user_profile').select('role').eq('id', user.id).single()
     : { data: null }
   const admin = profil?.role === 'admin'
-  const [nonLus, aRepondre] = admin ? await Promise.all([compterWhatsAppNonLus(), compterARepondre()]) : [0, 0]
+  const compterForum = () =>
+    user && voitConversations(user.id, profil?.role) ? compterFilsEnAttente(supabase).catch(() => 0) : compterARepondre()
+  const [nonLus, aRepondre] = admin ? await Promise.all([compterWhatsAppNonLus(), compterForum()]) : [0, 0]
 
   return (
     <header className="sticky top-0 z-20 flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-[#ECECEF] bg-white px-5 py-2 md:grid md:grid-cols-[1fr_auto_1fr]">

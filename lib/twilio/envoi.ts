@@ -1,5 +1,6 @@
 // Envoi d'un modèle WhatsApp approuvé (Twilio Content API) depuis l'expéditeur Monstro.
-// Unique point d'appel à Twilio pour les envois sortants : rapport hebdomadaire et relances.
+// Unique point d'appel à Twilio pour les envois sortants : rapport hebdomadaire, relances, et texte
+// libre (réponses au client, ACT-128 : seulement dans les 24 h qui suivent un message reçu).
 // Serveur uniquement : les identifiants Twilio ne quittent jamais le serveur.
 import twilio from 'twilio'
 
@@ -54,6 +55,34 @@ export async function texteModele(contentSid: string, variables: Record<string, 
   return corps === null ? null : corps.replace(/\{\{\s*(\w+)\s*\}\}/g, (brut, cle: string) => variables[cle] ?? brut)
 }
 
+type ConfigTwilio = { accountSid: string; authToken: string; from: string }
+
+/** Identifiants et expéditeur (préfixe « whatsapp: » ajouté), ou l'erreur de configuration. */
+function configTwilio(): { ok: true; config: ConfigTwilio } | { ok: false; erreur: string } {
+  try {
+    const from = lireEnv('TWILIO_WHATSAPP_FROM')
+    return {
+      ok: true,
+      config: {
+        accountSid: lireEnv('TWILIO_ACCOUNT_SID'),
+        authToken: lireEnv('TWILIO_AUTH_TOKEN'),
+        // Twilio exige le préfixe « whatsapp: » sur l'expéditeur et le destinataire
+        from: from.startsWith('whatsapp:') ? from : `whatsapp:${from}`,
+      },
+    }
+  } catch (e) {
+    return { ok: false, erreur: (e as Error).message }
+  }
+}
+
+/** Erreur Twilio → message lisible (journalisée). */
+function erreurLisible(e: unknown): string {
+  const err = e as { code?: number; status?: number; message?: string }
+  console.error('[whatsapp] échec Twilio', { code: err.code, status: err.status, message: err.message })
+  const lisible = err.code ? ERREURS_TWILIO[err.code] : undefined
+  return lisible ?? `Twilio a refusé l'envoi${err.code ? ` (code ${err.code})` : ''} : ${err.message ?? 'erreur inconnue'}`
+}
+
 /**
  * Envoie le modèle `contentSid` au numéro `numero` (33612345678, sans « + ») avec les variables
  * {{1}}, {{2}}… Ne lève jamais : toute erreur (configuration, Twilio) est renvoyée lisible.
@@ -64,34 +93,36 @@ export async function envoyerModeleWhatsApp(m: {
   contentSid: string
   variables: Record<string, string>
 }): Promise<EnvoiModeleResult> {
-  let config: { accountSid: string; authToken: string; from: string }
+  const c = configTwilio()
+  if (!c.ok) return c
   try {
-    config = {
-      accountSid: lireEnv('TWILIO_ACCOUNT_SID'),
-      authToken: lireEnv('TWILIO_AUTH_TOKEN'),
-      from: lireEnv('TWILIO_WHATSAPP_FROM'),
-    }
-  } catch (e) {
-    return { ok: false, erreur: (e as Error).message }
-  }
-  // Twilio exige le préfixe « whatsapp: » sur l'expéditeur et le destinataire
-  const from = config.from.startsWith('whatsapp:') ? config.from : `whatsapp:${config.from}`
-
-  try {
-    const message = await twilio(config.accountSid, config.authToken).messages.create({
-      from,
+    const message = await twilio(c.config.accountSid, c.config.authToken).messages.create({
+      from: c.config.from,
       to: `whatsapp:+${m.numero}`,
       contentSid: m.contentSid,
       contentVariables: JSON.stringify(m.variables),
     })
     return { ok: true, sid: message.sid, texte: await texteModele(m.contentSid, m.variables) }
   } catch (e) {
-    const err = e as { code?: number; status?: number; message?: string }
-    console.error('[whatsapp] échec Twilio', { code: err.code, status: err.status, message: err.message })
-    const lisible = err.code ? ERREURS_TWILIO[err.code] : undefined
-    return {
-      ok: false,
-      erreur: lisible ?? `Twilio a refusé l'envoi${err.code ? ` (code ${err.code})` : ''} : ${err.message ?? 'erreur inconnue'}`,
-    }
+    return { ok: false, erreur: erreurLisible(e) }
+  }
+}
+
+/**
+ * Envoie un texte libre au numéro `numero` (33612345678, sans « + »). WhatsApp ne l'accepte que
+ * dans les 24 h qui suivent le dernier message reçu de ce numéro. Ne lève jamais.
+ */
+export async function envoyerTexteWhatsApp(m: { numero: string; texte: string }): Promise<EnvoiModeleResult> {
+  const c = configTwilio()
+  if (!c.ok) return c
+  try {
+    const message = await twilio(c.config.accountSid, c.config.authToken).messages.create({
+      from: c.config.from,
+      to: `whatsapp:+${m.numero}`,
+      body: m.texte,
+    })
+    return { ok: true, sid: message.sid, texte: m.texte }
+  } catch (e) {
+    return { ok: false, erreur: erreurLisible(e) }
   }
 }

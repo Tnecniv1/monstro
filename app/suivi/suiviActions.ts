@@ -212,10 +212,12 @@ export async function chargerSituationAction(): Promise<Situation> {
 }
 
 // ---------------------------------------------------------------------------
-// Vue Position : avancée des élèves dans les 7 premières étapes (rôle
+// Vue Position : avancée des élèves dans les 9 premières étapes (rôle
 // etudiant, parcours_legacy non vrai, hors comptes fake, plan autre que
 // 'gratuit', inscrits depuis la mise en ligne du nouvel onboarding).
 // Chaque étape est évaluée seule ; date de franchissement :
+// 0. Moment fixé (ACT-128) : user_profile.premiere_session_at, moment de la
+//    première séance fixé par le client (souvent dans le futur) ;
 // 1. Objectif : parcours_eleve.created_at (la plus ancienne) ;
 // 2. QCM de positionnement : parcours_eleve.positionnement_at ;
 // 3. Référent : user_profile.agora_valide_at, sinon création du plus ancien
@@ -224,13 +226,15 @@ export async function chargerSituationAction(): Promise<Situation> {
 // 4. Script #1 : user_profile.script1_ouvert_at ;
 // 5. 1er entraînement : min(entrainement.date_creation) ;
 // 6. 1re session : min(session.date) ;
+// 6 bis. Séance au moment fixé (ACT-128) : une session dont la date est le
+//    jour (Paris) de premiere_session_at ;
 // 7. 1er entraînement validé : min(entrainement.termine_at), quel que soit
 //    le résultat (succès, échec ou corrigé).
-// Affichés : étape 7 non franchie, ou franchie il y a 7 jours ou moins.
+// Affichés : dernière étape (1er entraînement validé) non franchie, ou franchie il y a 7 jours ou moins.
 // Tables lues en entier (droits admin) puis filtrées ici : pas de liste
 // d'identifiants dans l'adresse des requêtes.
 
-const ETAPES = 7
+const ETAPES = 9
 const JOURS_TERMINE_VISIBLE = 7
 // Mise en ligne du nouvel onboarding : 06/11/2026 à 00:00, heure de Paris
 // (UTC+1 en novembre). Les inscrits d'avant n'y sont jamais passés.
@@ -241,15 +245,17 @@ export type ElevePosition = {
   nom: string
   plan: string
   inscritLe: string
-  // 7 dates de franchissement (ISO, ou AAAA-MM-JJ pour la session) ; null : non faite
+  // 9 dates de franchissement (ISO, ou AAAA-MM-JJ pour les sessions) ; null : non faite.
+  // Ordre : moment fixé (ACT-128, date de la séance prévue, souvent future), objectif, QCM,
+  // référent, script #1, 1er entraînement, 1re session, séance au moment fixé, 1er entraînement validé.
   etapes: (string | null)[]
-  // Jours depuis la plus récente date de franchissement (ou l'inscription)
+  // Jours depuis la plus récente date de franchissement (ou l'inscription), moment fixé exclu
   bloqueDepuis: number
   termine: boolean
 }
 
 // Taux de passage : population = mêmes filtres que la vue, sans celui de
-// l'étape 7 ancienne. franchis[i] :
+// la dernière étape ancienne. franchis[i] :
 // élèves ayant franchi l'étape i.
 export type TauxPassage = { inscrits: number; franchis: number[] }
 
@@ -294,6 +300,7 @@ type ProfilPosition = {
   created_at: string | null
   agora_valide_at: string | null
   script1_ouvert_at: string | null
+  premiere_session_at: string | null
 }
 
 export async function chargerPositionAction(): Promise<Position> {
@@ -307,7 +314,7 @@ export async function chargerPositionAction(): Promise<Position> {
       toutLire<ProfilPosition>((de, a) =>
         supabase
           .from('user_profile')
-          .select('id, prenom, nom, pseudo, plan, created_at, agora_valide_at, script1_ouvert_at')
+          .select('id, prenom, nom, pseudo, plan, created_at, agora_valide_at, script1_ouvert_at, premiere_session_at')
           .eq('role', 'etudiant')
           .or('parcours_legacy.is.null,parcours_legacy.eq.false')
           .order('id')
@@ -348,9 +355,13 @@ export async function chargerPositionAction(): Promise<Position> {
       premierTermine.set(e.user_id, plusTot(premierTermine.get(e.user_id), e.termine_at))
     }
     const premiereSession = new Map<string, string | null>()
+    const joursSession = new Map<string, Set<string>>()
     for (const s of sessions) {
       const id = s.entrainement?.user_id
-      if (id) premiereSession.set(id, plusTot(premiereSession.get(id), s.date))
+      if (!id) continue
+      premiereSession.set(id, plusTot(premiereSession.get(id), s.date))
+      if (!joursSession.has(id)) joursSession.set(id, new Set())
+      joursSession.get(id)!.add(s.date)
     }
 
     const debutOnboarding = Date.parse(POSITION_DEBUT_ONBOARDING)
@@ -360,23 +371,28 @@ export async function chargerPositionAction(): Promise<Position> {
       // Hors nouvel onboarding : comptes gratuits (ou sans plan) et inscrits d'avant sa mise en ligne.
       if (!p.plan || p.plan === 'gratuit') continue
       if (!p.created_at || Date.parse(p.created_at) < debutOnboarding) continue
+      // Séance au moment fixé : une session déclarée le jour (Paris) de premiere_session_at
+      const jourFixe = p.premiere_session_at ? jourDe(p.premiere_session_at) : null
       const etapes = [
+        p.premiere_session_at,
         objectif.get(p.id) ?? null,
         qcm.get(p.id) ?? null,
         p.agora_valide_at ?? referent.get(p.id) ?? null,
         p.script1_ouvert_at,
         premierEnt.get(p.id) ?? null,
         premiereSession.get(p.id) ?? null,
+        jourFixe && joursSession.get(p.id)?.has(jourFixe) ? jourFixe : null,
         premierTermine.get(p.id) ?? null,
       ]
-      // Taux de passage : avant le filtre de l'étape 7 (population entière).
+      // Taux de passage : avant le filtre de la dernière étape (population entière).
       taux.inscrits++
       etapes.forEach((d, i) => {
         if (d) taux.franchis[i]++
       })
       const fin = etapes[ETAPES - 1]
       if (fin && joursEntre(jourDe(fin), aujourdhui) > JOURS_TERMINE_VISIBLE) continue
-      const jours = etapes.filter((d): d is string => !!d).map(jourDe)
+      // Moment fixé exclu : date de la séance prévue, souvent future
+      const jours = etapes.slice(1).filter((d): d is string => !!d).map(jourDe)
       const reference = jours.length ? jours.sort().pop()! : p.created_at ? jourDe(p.created_at) : aujourdhui
       const prenom = p.prenom?.trim()
       const nom = p.nom?.trim()

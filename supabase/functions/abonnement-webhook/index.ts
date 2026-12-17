@@ -14,24 +14,31 @@ const supabase = createClient(
   Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
 );
 
-// Jetons ADN crédités à chaque facture d'abonnement payée
-const JETONS_PAR_FACTURE = 12;
+// ACT-128 : message A1 au client, envoyé par l'app Next (route /api/cron/client-a1).
+declare const EdgeRuntime: { waitUntil(promesse: Promise<unknown>): void };
 
-// Hiérarchie de force des statuts : un statut fort ne doit jamais être
-// écrasé par un statut plus faible pour le MÊME abonnement.
-const RANG_STATUT: Record<string, number> = {
-  canceled: 0,
-  incomplete_expired: 0,
-  unpaid: 0,
-  incomplete: 1,
-  past_due: 2,
-  paused: 2,
-  trialing: 3,
-  active: 3,
-};
-
-function rang(statut: string): number {
-  return RANG_STATUT[statut] ?? 1; // défaut prudent : niveau "incomplete"
+// Appel en arrière-plan (waitUntil) : Stripe reçoit sa réponse sans attendre, et aucune erreur
+// ici ne peut faire échouer le webhook. Un appel perdu est rattrapé par le cron horaire des relances.
+function declencherClientA1(eleveId: string) {
+  const base = Deno.env.get("MONSTRO_APP_URL");
+  const secret = Deno.env.get("CRON_SECRET");
+  if (!base || !secret) {
+    console.warn("[client A1] MONSTRO_APP_URL ou CRON_SECRET absent : rattrapage par le cron");
+    return;
+  }
+  const appel = fetch(`${base.replace(/\/+$/, "")}/api/cron/client-a1`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ eleveId }),
+    signal: AbortSignal.timeout(60_000),
+  })
+    .then(async (rep) => console.log("[client A1]", eleveId, rep.status, await rep.text()))
+    .catch((e) => console.error("[client A1] appel échoué", eleveId, String(e?.message ?? e)));
+  try {
+    EdgeRuntime.waitUntil(appel);
+  } catch {
+    // waitUntil indisponible : l'appel continue tant que l'instance vit, le cron rattrape sinon
+  }
 }
 
 serve(async (req) => {
@@ -50,8 +57,15 @@ serve(async (req) => {
       case "customer.subscription.created":
       case "customer.subscription.updated":
       case "customer.subscription.deleted": {
-        const sub = event.data.object as Stripe.Subscription;
-        const eventTime = new Date(event.created * 1000).toISOString();
+        const subId = (event.data.object as Stripe.Subscription).id;
+
+        // ACT-123 : on ne se fie PAS au statut contenu dans l'événement.
+        // Stripe envoie « created » (incomplete) et « updated » (active) à ~2 s d'écart,
+        // traités en parallèle : le statut de l'événement peut être périmé.
+        // On relit l'état actuel chez Stripe et on note l'heure de cette lecture ;
+        // sync_abonnement n'écrit que si cette lecture est plus récente que la dernière écrite.
+        const luA = new Date().toISOString();
+        const sub = await stripe.subscriptions.retrieve(subId);
 
         // Retrouver l'user_id via les metadata du Customer (posées au checkout)
         const customer = await stripe.customers.retrieve(sub.customer as string);
@@ -63,32 +77,8 @@ serve(async (req) => {
           (sub as any).items?.data?.[0]?.current_period_end ??
           null;
 
-        // Anti-course par hiérarchie de statuts (et non par timestamp).
-        const { data: existing } = await supabase
-          .from("abonnement")
-          .select("statut, stripe_subscription_id")
-          .eq("user_id", userId)
-          .maybeSingle();
-
-        // On ignore un nouvel événement UNIQUEMENT si :
-        //  - il concerne le même abonnement que celui déjà en base, ET
-        //  - son statut est STRICTEMENT plus faible que celui déjà enregistré, ET
-        //  - ce n'est pas un événement de suppression explicite.
-        const memeAbonnement = existing?.stripe_subscription_id === sub.id;
-        const estSuppression = event.type === "customer.subscription.deleted";
-
-        if (
-          existing &&
-          memeAbonnement &&
-          !estSuppression &&
-          rang(sub.status) < rang(existing.statut)
-        ) {
-          // Événement périmé / plus faible → on n'écrase pas.
-          break;
-        }
-
         // Écriture ATOMIQUE (abonnement + user_profile.plan) dans une seule
-        // transaction SQL. 'classe' est protégé côté fonction.
+        // transaction SQL. Anti-course et protection de 'classe' côté fonction.
         const { error: syncError } = await supabase.rpc("sync_abonnement", {
           p_user_id: userId,
           p_customer_id: sub.customer as string,
@@ -98,7 +88,7 @@ serve(async (req) => {
           p_period_end: periodEnd
             ? new Date(periodEnd * 1000).toISOString()
             : null,
-          p_event_time: eventTime,
+          p_event_time: luA,
         });
 
         // CRUCIAL : si l'écriture échoue, on lève une erreur → réponse 500
@@ -109,12 +99,9 @@ serve(async (req) => {
 
         // Résiliation programmée : abonnement encore « active » jusqu'à la fin de la
         // période payée mais qui ne se renouvellera pas → coupe l'Agora (lib/agora/eligibilite.ts).
-        // L'état est relu chez Stripe plutôt que pris dans l'événement : les événements
-        // peuvent arriver dans le désordre, et ce drapeau n'a pas de hiérarchie de statuts.
-        const frais = await stripe.subscriptions.retrieve(sub.id);
         const resiliationProgrammee =
-          frais.status !== "canceled" &&
-          (frais.cancel_at_period_end || frais.cancel_at != null);
+          sub.status !== "canceled" &&
+          (sub.cancel_at_period_end || sub.cancel_at != null);
 
         const { error: resiliationError } = await supabase
           .from("abonnement")
@@ -126,38 +113,17 @@ serve(async (req) => {
           throw new Error(`resiliation_programmee non enregistrée: ${resiliationError.message}`);
         }
 
-        break;
-      }
-      // Jetons ADN : chaque facture d'abonnement payée crédite l'élève
-      // (supabase/migrations/20261013_tokens_adn.sql).
-      case "invoice.paid": {
-        const invoice = event.data.object as Stripe.Invoice;
-
-        // Factures d'abonnement uniquement. Le champ a changé de place selon la
-        // version d'API de l'événement (subscription, puis parent.subscription_details).
-        const subscriptionId =
-          (invoice as any).subscription ??
-          (invoice as any).parent?.subscription_details?.subscription ??
-          null;
-        // Une facture à 0 € (essai, remise totale) est aussi « payée » : pas de jeton.
-        if (!subscriptionId || (invoice.amount_paid ?? 0) <= 0) break;
-
-        const customer = await stripe.customers.retrieve(invoice.customer as string);
-        const userId = (customer as Stripe.Customer).metadata?.user_id;
-        if (!userId) throw new Error("user_id absent des metadata du customer");
-
-        // Idempotent : la facture sert de référence, un événement rejoué par Stripe
-        // ne crédite pas deux fois. Le plafond de 15 est appliqué par la fonction SQL.
-        const { error: tokenError } = await supabase.rpc("token_appliquer", {
-          p_user_id: userId,
-          p_delta: JETONS_PAR_FACTURE,
-          p_motif: "abonnement",
-          p_reference: invoice.id,
-        });
-
-        // Échec → 500 → Stripe réessaiera l'événement.
-        if (tokenError) {
-          throw new Error(`token_appliquer a échoué: ${tokenError.message}`);
+        // ACT-128 : élève abonné → message A1 au client (idempotent côté app : un seul envoi
+        // même si « created » et « updated » déclenchent tous les deux).
+        try {
+          const { data: profil } = await supabase
+            .from("user_profile")
+            .select("plan")
+            .eq("id", userId)
+            .maybeSingle();
+          if (profil?.plan === "abonne") declencherClientA1(userId);
+        } catch (e) {
+          console.error("[client A1] plan illisible", userId, String((e as Error)?.message ?? e));
         }
 
         break;
