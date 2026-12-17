@@ -4,7 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { etapeOnboarding, premiereAssignation } from '@/lib/onboarding'
 import { rattacherQuestionsParSet } from '@/lib/parcours/positionnement'
 import { formaterMoment } from '@/lib/client/analyseReponse'
-import { titreExamen } from '../parcours/frise'
+import { difficulte, nombreProblemes, titreCourtExamen } from '@/lib/parcours/volume'
 import { calculerBilan, type ReponseLue } from './bilan'
 import OnboardingClient, { type DonneesOnboarding, type EtapeBienvenue, type QuestionBienvenue } from './OnboardingClient'
 
@@ -18,7 +18,9 @@ type LigneEtape = {
   feuille_id: string | null
   qcm_set_id: string | null
   libelle: string | null
-  feuille: { titre: string } | null
+  exo_debut: number | null
+  exo_fin: number | null
+  feuille: { titre: string; volume: number | null; programme: string | null } | null
 }
 
 // Ligne de qcm_positionnement (questions rangées en sets).
@@ -96,13 +98,16 @@ async function chargerObjectifs(supabase: Client): Promise<DonneesOnboarding> {
   return { etape: 'objectif', parcours: data ?? [] }
 }
 
-// Parcours (nom, objectif, présentation) et ses étapes, dans l'ordre.
+// Parcours (nom) et ses étapes, dans l'ordre, avec leur nombre de problèmes,
+// leur programme et leur difficulté (lib/parcours/volume.ts).
 async function chargerParcours(supabase: Client, parcoursId: string) {
   const [{ data: parcours, error: errParcours }, { data: lignesEtapes, error: errEtapes }] = await Promise.all([
-    supabase.from('parcours').select('id, nom, description, presentation').eq('id', parcoursId).single(),
+    supabase.from('parcours').select('id, nom').eq('id', parcoursId).single(),
     supabase
       .from('parcours_etape')
-      .select('id, ordre, type, feuille_id, qcm_set_id, libelle, feuille:feuille_entrainement ( titre )')
+      .select(
+        'id, ordre, type, feuille_id, qcm_set_id, libelle, exo_debut, exo_fin, feuille:feuille_entrainement ( titre, volume, programme )'
+      )
       .eq('parcours_id', parcoursId)
       .order('ordre'),
   ])
@@ -111,17 +116,20 @@ async function chargerParcours(supabase: Client, parcoursId: string) {
     return null
   }
   const lignes = (lignesEtapes ?? []) as unknown as LigneEtape[]
-  const etapes: EtapeBienvenue[] = lignes.map((e) => {
+  const etapes: EtapeBienvenue[] = lignes.map((e, i) => {
     const titre = (e.type === 'examen' ? e.libelle : e.feuille?.titre) ?? e.feuille?.titre ?? e.libelle ?? 'Étape'
-    return { id: e.id, ordre: e.ordre, type: e.type, titre: e.type === 'examen' ? titreExamen(titre) : titre }
+    return {
+      id: e.id,
+      ordre: e.ordre,
+      type: e.type,
+      titre: e.type === 'examen' ? titreCourtExamen(titre) : titre,
+      problemes: nombreProblemes({ exo_debut: e.exo_debut, exo_fin: e.exo_fin, volume: e.feuille?.volume ?? null }),
+      programme: e.feuille?.programme?.trim() || null,
+      difficulte: difficulte(i, lignes.length),
+    }
   })
   return {
-    parcours: {
-      id: parcours.id as string,
-      nom: parcours.nom as string,
-      description: (parcours.description as string | null) ?? null,
-      presentation: (parcours.presentation as string | null) ?? null,
-    },
+    parcours: { id: parcours.id as string, nom: parcours.nom as string },
     lignes,
     etapes,
   }

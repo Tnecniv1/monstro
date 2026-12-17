@@ -6,13 +6,13 @@ import { createClient } from '@/lib/supabase/client'
 import { SEGMENTS_ONBOARDING, type SegmentOnboarding } from '@/lib/onboarding'
 import { construireTest, etapeDepart, prochaineQuestion, type Reponses } from '@/lib/parcours/positionnement'
 import { ligneReponse, type LigneReponse } from './ligneReponse'
-import type { Bilan } from './bilan'
+import type { Bilan, EtapeParcours } from './bilan'
+import FriseOnboarding, { Jauge } from './FriseOnboarding'
 import QcmTexte from '../components/QcmTexte'
 import { BORDURE, GRIS_FRISE, TEXTE, VIOLET, VIOLET_FOND } from '../parcours/couleursFrise'
-import { Etiquette, LigneFrise, PointArrivee, PointDepart } from '../parcours/FriseVerticale'
 import { jakarta } from '../parcours/police'
 
-export type EtapeBienvenue = { id: string; ordre: number; type: 'feuille' | 'examen'; titre: string }
+export type EtapeBienvenue = EtapeParcours
 
 export type QuestionBienvenue = {
   // Identifiant dans le test, « <etape_id>:<question_id> » (rattacherQuestionsParSet).
@@ -27,7 +27,7 @@ export type QuestionBienvenue = {
   image_url: string | null
 }
 
-export type ParcoursPresente = { id: string; nom: string; description: string | null; presentation: string | null }
+export type ParcoursPresente = { id: string; nom: string }
 
 export type DonneesOnboarding =
   | { etape: null; erreur: string }
@@ -53,15 +53,14 @@ const LIBELLES: Record<SegmentOnboarding, string> = {
 
 const VERT = '#16784C'
 const ORANGE = '#B8472A'
-const GRIS_TEXTE = '#69707D'
 
 const ERREUR_ECRITURE = 'L’enregistrement a échoué. Vérifie ta connexion et réessaie.'
 
 const btnAction =
   'h-14 w-full rounded-2xl bg-accent text-sm font-bold uppercase tracking-wider text-white transition-opacity hover:opacity-90 disabled:opacity-40'
 
-// Carte blanche du style de la frise « Mon parcours ».
-const carte = 'rounded-[14px] border bg-white'
+// Grande carte blanche (bilan, plan de travail, parcours).
+const carte = 'rounded-[16px] border bg-white'
 
 // Onboarding plein écran (sans barre d'onglets) : barre de progression en
 // 4 segments, contenu, gros bouton d'action en bas. Largeur max 420 px.
@@ -168,7 +167,7 @@ function Titre({ titre, sousTitre }: { titre: string; sousTitre?: string }) {
 // Petit libellé violet en capitales (« TON PARCOURS », « TON BILAN »…).
 function Surtitre({ children }: { children: React.ReactNode }) {
   return (
-    <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: VIOLET }}>
+    <p className="text-xs font-bold uppercase tracking-[0.08em]" style={{ color: VIOLET }}>
       {children}
     </p>
   )
@@ -179,7 +178,7 @@ function Section({ titre, complement, children }: { titre: string; complement?: 
   return (
     <section className="space-y-3">
       <div className="flex items-baseline justify-between gap-3">
-        <h2 className="text-xs font-semibold uppercase tracking-wide text-text-muted">{titre}</h2>
+        <h2 className="text-xs font-bold uppercase tracking-[0.08em] text-text-muted">{titre}</h2>
         {complement && <span className="text-xs text-text-muted">{complement}</span>}
       </div>
       {children}
@@ -275,11 +274,17 @@ function EtapeObjectif({
 
 // ─── Étape 2 : Présentation du parcours ────────────────────────────────────
 
-const POINTS_COMMENT = [
-  'Une feuille à la fois : tu termines une étape avant de passer à la suivante.',
-  'Une session de 5 à 15 minutes par jour, au même endroit, à la même heure.',
-]
-const POINT_EXAMEN = 'Des sujets type bac, pour t’entraîner dans les conditions de l’examen.'
+// Titre de grande carte, avec « ≈ N problèmes » à droite.
+function TitreCarte({ titre, total }: { titre: string; total: number }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3">
+      <h2 className="text-base font-extrabold">{titre}</h2>
+      <span className="shrink-0 whitespace-nowrap text-sm font-bold" style={{ color: VIOLET }}>
+        ≈ {total} problèmes
+      </span>
+    </div>
+  )
+}
 
 function EtapePresentation({
   parcours,
@@ -290,113 +295,48 @@ function EtapePresentation({
   etapes: EtapeBienvenue[]
   onFaireTest: () => void
 }) {
-  const livrets = etapes.filter((e) => e.type === 'feuille').length
-  const sujets = etapes.filter((e) => e.type === 'examen').length
-  const compteur = [
-    livrets > 0 ? pluriel(livrets, 'livret', 'livrets') : null,
-    sujets > 0 ? pluriel(sujets, 'sujet type bac', 'sujets type bac') : null,
-  ]
-    .filter(Boolean)
-    .join(' · ')
-  const points = sujets > 0 ? [...POINTS_COMMENT, POINT_EXAMEN] : POINTS_COMMENT
-  const presentation = parcours.presentation?.trim()
+  const total = etapes.reduce((s, e) => s + e.problemes, 0)
 
   return (
     <Ecran
       pied={
-        <button type="button" onClick={onFaireTest} className={btnAction}>
-          Faire le test
-        </button>
+        <>
+          <p className="text-center text-sm text-text-secondary">
+            Un test d’une dizaine de questions pour trouver ton point de départ.
+          </p>
+          <button type="button" onClick={onFaireTest} className={btnAction}>
+            Faire le test
+          </button>
+        </>
       }
     >
       <div className="space-y-2">
         <Surtitre>Ton parcours</Surtitre>
         <h1 className="text-2xl font-extrabold leading-tight">{parcours.nom}</h1>
-        {parcours.description && <p className="text-sm text-text-secondary">Ton objectif : {parcours.description}</p>}
       </div>
 
-      {presentation && (
-        <div className={`${carte} space-y-1.5 p-4`} style={{ borderColor: BORDURE }}>
-          <p className="text-sm font-bold">Pourquoi ce parcours</p>
-          <p className="whitespace-pre-line text-sm leading-relaxed text-text-secondary">{presentation}</p>
-        </div>
-      )}
-
-      <Section titre="Les étapes" complement={compteur || undefined}>
-        <ol>
-          <PointDepart libelle="Test de positionnement" segmentBas={GRIS_FRISE} />
-          {etapes.map((e) => (
-            <LigneFrise key={e.id} couleur={GRIS_FRISE} segmentBas={GRIS_FRISE}>
-              <CarteEtapeOnboarding titre={e.titre} examen={e.type === 'examen'} statut={{ texte: 'À venir', couleur: GRIS_TEXTE }} />
-            </LigneFrise>
-          ))}
-          <PointArrivee libelle={`Objectif ${parcours.nom}`} segmentHaut={GRIS_FRISE} />
-        </ol>
-      </Section>
-
-      <Section titre="Comment ça marche">
-        <ol className="space-y-2">
-          {points.map((p, i) => (
-            <li key={p} className={`${carte} flex gap-3 p-3`} style={{ borderColor: BORDURE }}>
-              <span
-                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold"
-                style={{ background: VIOLET_FOND, color: VIOLET }}
-              >
-                {i + 1}
-              </span>
-              <p className="text-sm leading-relaxed">{p}</p>
-            </li>
-          ))}
-        </ol>
-      </Section>
-
-      <p className="text-sm text-text-secondary">
-        Prochaine étape : un test d’une dizaine de questions pour trouver ton point de départ. Ce n’est pas une note.
-      </p>
-    </Ecran>
-  )
-}
-
-// Carte d'une étape dans les frises de l'onboarding.
-function CarteEtapeOnboarding({
-  titre,
-  examen,
-  statut,
-  barre = false,
-  attenue = false,
-  encadre = false,
-  detail,
-}: {
-  titre: string
-  examen: boolean
-  statut: { texte: string; couleur: string }
-  // Étape acquise : titre barré, carte grisée.
-  barre?: boolean
-  attenue?: boolean
-  // Étape de départ : bordure violette.
-  encadre?: boolean
-  detail?: string
-}) {
-  return (
-    <div
-      className={`${carte} space-y-1 px-3 py-3 ${attenue ? 'opacity-60' : ''}`}
-      style={{ borderColor: encadre ? VIOLET : BORDURE, borderWidth: encadre ? 2 : undefined }}
-    >
-      <div className="flex items-baseline justify-between gap-2">
-        <span className={`${examen ? 'line-clamp-2' : 'truncate'} text-sm font-semibold ${barre ? 'line-through' : ''}`} title={titre}>
-          {titre}
-        </span>
-        <span className="shrink-0 text-xs font-semibold" style={{ color: statut.couleur }}>
-          {statut.texte}
-        </span>
-      </div>
-      {examen && (
-        <p className="flex">
-          <Etiquette texte="Examen" couleur={VIOLET} fond={VIOLET_FOND} />
+      <section className={`${carte} space-y-3 p-4`} style={{ borderColor: BORDURE }}>
+        <TitreCarte titre="Plan de travail" total={total} />
+        <p className="text-sm leading-relaxed text-text-secondary">
+          Ton parcours d’apprentissage comprend environ {total} problèmes à résoudre, ordonnés du facile au difficile. Si tu
+          parviens à réussir l’ensemble, alors tu réussiras ton objectif.
         </p>
-      )}
-      {detail && <p className="text-xs text-text-secondary">{detail}</p>}
-    </div>
+        <FriseOnboarding
+          depart={
+            <>
+              <p className="text-sm font-bold">Ton point de départ</p>
+              <p className="text-xs text-text-muted">fixé par le test</p>
+            </>
+          }
+          etapes={etapes}
+          objectif={parcours.nom}
+        />
+        <div className="flex items-center justify-end gap-2">
+          <span className="text-[11px] text-text-muted">Difficulté</span>
+          <Jauge niveau={3} />
+        </div>
+      </section>
+    </Ecran>
   )
 }
 
@@ -801,63 +741,31 @@ function EtapePositionnement({
         </Section>
       )}
 
-      <Section titre="Ton point de départ">
-        <p className="text-lg font-extrabold leading-snug">
-          {depart ? `Tu commences au ${depart.titre}` : 'Tu commences au début de ton parcours'}
+      <section className={`${carte} space-y-3 p-4`} style={{ borderColor: BORDURE }}>
+        <TitreCarte titre="Ton parcours" total={bilan.restants} />
+        <p className="text-sm leading-relaxed text-text-secondary">
+          {depart ? `Tu commences au ${depart.titre}. ` : 'Tu commences au début de ton parcours. '}Il te reste environ{' '}
+          {bilan.restants} problèmes pour atteindre ton objectif.
         </p>
         {frise.length > 0 && (
-          <ol>
-            <PointDepart libelle="Test de positionnement" segmentBas={VIOLET} />
-            {frise.map((e, i) => {
-              const couleur = e.statut === 'a_venir' ? GRIS_FRISE : VIOLET
-              const suivante = frise[i + 1]
-              const segmentBas = suivante ? (suivante.statut === 'a_venir' ? GRIS_FRISE : VIOLET) : GRIS_FRISE
-              return (
-                <LigneFrise key={e.id} couleur={couleur} segmentBas={segmentBas} courante={e.statut === 'depart'}>
-                  {e.statut === 'acquis' ? (
-                    <CarteEtapeOnboarding
-                      titre={e.titre}
-                      examen={e.type === 'examen'}
-                      statut={{ texte: 'Acquis', couleur: GRIS_TEXTE }}
-                      barre
-                      attenue
-                    />
-                  ) : e.statut === 'depart' ? (
-                    <CarteEtapeOnboarding
-                      titre={e.titre}
-                      examen={e.type === 'examen'}
-                      statut={{ texte: 'Tu commences ici', couleur: VIOLET }}
-                      encadre
-                      detail="Tu le reprends depuis le début, exercice par exercice."
-                    />
-                  ) : (
-                    <CarteEtapeOnboarding
-                      titre={e.titre}
-                      examen={e.type === 'examen'}
-                      statut={{ texte: 'À venir', couleur: GRIS_TEXTE }}
-                    />
-                  )}
-                </LigneFrise>
-              )
-            })}
-            <PointArrivee libelle={`Objectif ${objectif}`} segmentHaut={GRIS_FRISE} />
-          </ol>
+          <FriseOnboarding depart={<p className="text-sm font-bold">Test de positionnement</p>} etapes={frise} objectif={objectif} />
         )}
-      </Section>
-
-      <div className={`${carte} space-y-1.5 p-4`} style={{ borderColor: BORDURE }}>
-        <p className="text-sm font-bold">Pourquoi ici</p>
-        <p className="text-sm leading-relaxed text-text-secondary">{bilan.pourquoi}</p>
-      </div>
-
-      <Section titre="Ce qui t’attend">
-        <p className="text-sm">Une session de 5 à 15 minutes par jour, au même endroit, à la même heure.</p>
         {premiereSeance && (
-          <div className={`${carte} p-4 text-sm font-semibold`} style={{ borderColor: VIOLET, background: VIOLET_FOND }}>
-            Ta première séance : {premiereSeance}
+          <div className="flex items-center gap-3 rounded-[12px] px-3 py-3" style={{ background: VIOLET_FOND }}>
+            <IconeCalendrier />
+            <p className="text-sm font-semibold">Ta première séance : {premiereSeance}</p>
           </div>
         )}
-      </Section>
+      </section>
     </Ecran>
+  )
+}
+
+function IconeCalendrier() {
+  return (
+    <svg aria-hidden width="20" height="20" viewBox="0 0 24 24" fill="none" stroke={VIOLET} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
+      <rect x="3" y="4.5" width="18" height="16.5" rx="2.5" />
+      <path d="M3 9.5h18M8 2.5v4M16 2.5v4" />
+    </svg>
   )
 }

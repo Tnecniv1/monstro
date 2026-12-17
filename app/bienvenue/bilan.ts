@@ -9,10 +9,21 @@
 //   Sous l'étape de départ, une pastille par chapitre (ordre d'apparition ;
 //   questions sans chapitre regroupées sous « Autres questions »).
 // - Frise : acquises (avant le départ), départ, à venir.
-// - Pourquoi ici : phrase construite par règle (voir pourquoiIci).
+// - Restants : problèmes de l'étape de départ (incluse) jusqu'à la fin.
 // Sans étape de départ (parcours sans test), le départ est la première étape.
 
-export type EtapeParcours = { id: string; ordre: number; type: 'feuille' | 'examen'; titre: string }
+export type EtapeParcours = {
+  id: string
+  ordre: number
+  type: 'feuille' | 'examen'
+  titre: string
+  // Nombre de problèmes (nombreProblemes, lib/parcours/volume.ts).
+  problemes: number
+  // feuille_entrainement.programme : '2de', '1re', 'Tle'… ; null = pas d'étiquette.
+  programme: string | null
+  // 1 à 5, selon la position dans le parcours (difficulte, lib/parcours/volume.ts).
+  difficulte: number
+}
 
 export type ReponseLue = { etape_id: string; juste: boolean; chapitre: string | null }
 
@@ -34,22 +45,13 @@ export type Bilan = {
   lignes: LigneBilan[]
   depart: EtapeParcours | null
   frise: (EtapeParcours & { statut: StatutFriseDepart })[]
-  pourquoi: string
+  restants: number
 }
 
 export const AUTRES_QUESTIONS = 'Autres questions'
 
-// Un chapitre est « pas encore solide » sous ce taux de réussite.
-const SEUIL_SOLIDE = 0.5
-
 function compter(reponses: ReponseLue[]): Compte {
   return { justes: reponses.filter((r) => r.juste).length, total: reponses.length }
-}
-
-// « A », « A et B », « A, B et C ».
-export function enumerer(elements: string[]): string {
-  if (elements.length <= 1) return elements[0] ?? ''
-  return `${elements.slice(0, -1).join(', ')} et ${elements[elements.length - 1]}`
 }
 
 function chapitresDe(reponses: ReponseLue[]): (Compte & { nom: string })[] {
@@ -91,61 +93,11 @@ export function calculerBilan(etapes: EtapeParcours[], departId: string | null, 
     statut: (!depart ? 'a_venir' : e.id === depart.id ? 'depart' : e.ordre < depart.ordre ? 'acquis' : 'a_venir') as StatutFriseDepart,
   }))
 
-  const ligneDepart = lignes.find((l) => l.id === depart?.id)
-  const faibles = (ligneDepart?.chapitres ?? [])
-    .filter((c) => c.nom !== AUTRES_QUESTIONS && c.justes / c.total < SEUIL_SOLIDE)
-    .map((c) => c.nom)
-  const livretsAcquis = depart ? triees.filter((e) => e.type === 'feuille' && e.ordre < depart.ordre).map((e) => e.titre) : []
-
   return {
     score: reponses.length > 0 ? compter(reponses) : null,
     lignes,
     depart,
     frise,
-    pourquoi: pourquoiIci({ teste: reponses.length > 0, depart, livretsAcquis, faibles }),
+    restants: frise.filter((e) => e.statut !== 'acquis').reduce((s, e) => s + e.problemes, 0),
   }
-}
-
-// Phrase « Pourquoi ici » :
-// - pas de test : « Tu commences au début de ton parcours. Si c'est trop
-//   facile, tu avanceras très vite. »
-// - tout acquis (départ sur un examen, après toutes les feuilles) : « Tu
-//   maîtrises le L1 et le L2. Tu passes directement au <départ>. »
-// - rien d'acquis : chapitres faibles du départ, puis « Tu commences donc au
-//   début de ton parcours, par le <départ>. » ; sans chapitre faible : « Tu
-//   commences au début de ton parcours, par le <départ> : si c'est facile, tu
-//   avanceras très vite. »
-// - sinon : « Tu maîtrises le L1. » + « En revanche, les chapitres A et B du
-//   <départ> ne sont pas encore solides : c'est ce qui bloquerait la suite. »
-//   (si chapitres faibles) + « Tu reprends donc le <départ> depuis le début. »
-export function pourquoiIci(p: {
-  teste: boolean
-  depart: EtapeParcours | null
-  livretsAcquis: string[]
-  faibles: string[]
-}): string {
-  const { depart, livretsAcquis, faibles } = p
-  if (!p.teste || !depart) return 'Tu commences au début de ton parcours. Si c’est trop facile, tu avanceras très vite.'
-
-  const maitrises = livretsAcquis.length > 0 ? `Tu maîtrises ${enumerer(livretsAcquis.map((t) => `le ${t}`))}.` : ''
-  const fragiles =
-    faibles.length === 0
-      ? ''
-      : faibles.length === 1
-        ? `le chapitre ${faibles[0]} du ${depart.titre} n’est pas encore solide`
-        : `les chapitres ${enumerer(faibles)} du ${depart.titre} ne sont pas encore solides`
-
-  if (depart.type === 'examen' && livretsAcquis.length > 0) {
-    return `${maitrises} Tu passes directement au ${depart.titre}.`
-  }
-  if (livretsAcquis.length === 0) {
-    if (!fragiles) return `Tu commences au début de ton parcours, par le ${depart.titre} : si c’est facile, tu avanceras très vite.`
-    return `${majuscule(fragiles)}. Tu commences donc au début de ton parcours, par le ${depart.titre}.`
-  }
-  const enRevanche = fragiles ? ` En revanche, ${fragiles} : c’est ce qui bloquerait la suite.` : ''
-  return `${maitrises}${enRevanche} Tu reprends donc le ${depart.titre} depuis le début.`
-}
-
-function majuscule(texte: string): string {
-  return texte.charAt(0).toUpperCase() + texte.slice(1)
 }
