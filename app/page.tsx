@@ -21,6 +21,7 @@ import { chargerEcranExercice } from './components/exercice/chargement'
 // Écran Exercice (en test) : code client chargé à la demande, seulement pour
 // les comptes qui le voient ; l'accueil des autres comptes garde son poids.
 import EcranExercice from './components/exercice/EcranExerciceDiffere'
+import type { VideoMethode } from './components/exercice/EcranExercice'
 
 export const metadata: Metadata = {
   title: 'Monstro — Apprendre à raisonner.',
@@ -51,10 +52,10 @@ export default async function HomePage({
 
   const { data } = await supabase
     .from('user_profile')
-    .select('pseudo, role, avatar_url, confidentiel')
+    .select('pseudo, role, avatar_url, confidentiel, video_methode_vue_at')
     .eq('id', user.id)
     .single()
-  const profile = data as (UserProfile & { confidentiel: boolean | null }) | null
+  const profile = data as (UserProfile & { confidentiel: boolean | null; video_methode_vue_at: string | null }) | null
 
   // Nouvel écran Exercice (en test, lib/featureFlags.ts) : barre latérale et
   // écran Exercice ; ?lecture=<id> : un exercice passé, en lecture (celui en
@@ -66,7 +67,10 @@ export default async function HomePage({
     const choixBrut = Array.isArray(searchParams.choix) ? searchParams.choix[0] : searchParams.choix
     const m = choixBrut?.match(/^([0-9a-f-]{36})\.([1-9][0-9]{0,3})$/i)
     const choix = m ? { feuilleId: m[1], exo: Number(m[2]) } : null
-    const donnees = await chargerEcranExercice(supabase, user.id, lectureId, lectureId ? null : choix)
+    const [donnees, videoMethode] = await Promise.all([
+      chargerEcranExercice(supabase, user.id, lectureId, lectureId ? null : choix),
+      chargerVideoMethode(supabase, user.id, profile),
+    ])
     if (donnees.lecture && donnees.lecture !== 'introuvable' && donnees.lecture.bilan.etat === 'en_cours') redirect('/')
     return (
       <AvecBarreOnglets profil={{ role: profile?.role ?? null, confidentiel: profile?.confidentiel ?? null, userId: user.id }}>
@@ -77,6 +81,7 @@ export default async function HomePage({
           isAdmin={profile?.role === 'admin'}
           conversations={voitConversations(user.id, profile?.role)}
           donnees={donnees}
+          videoMethode={videoMethode}
         />
       </AvecBarreOnglets>
     )
@@ -243,4 +248,26 @@ export default async function HomePage({
       <EnonceFlottant exercice={exerciceEnCours} userId={user.id} />
     </AvecBarreOnglets>
   )
+}
+
+// Vidéo « La structure d'un entraînement » (lib/videoMethode.ts) : seulement
+// pour un élève qui n'a encore aucune session (une seule requête, head +
+// count). null : pas de vidéo (autre rôle, session existante ou lecture en
+// échec, journalisée). Après chaque enregistrement de session, l'écran relit
+// la page (router.refresh) : le compte est refait.
+async function chargerVideoMethode(
+  supabase: ReturnType<typeof createClient>,
+  userId: string,
+  profile: { role?: string | null; video_methode_vue_at: string | null } | null,
+): Promise<VideoMethode> {
+  if (profile?.role !== 'etudiant') return null
+  const { count, error } = await supabase
+    .from('session')
+    .select('entrainement_id, entrainement!inner ( user_id )', { count: 'exact', head: true })
+    .eq('entrainement.user_id', userId)
+  if (error || count === null) {
+    console.error('[accueil] sessions (vidéo méthode)', error?.message ?? 'compte absent')
+    return null
+  }
+  return count === 0 ? { vueAt: profile.video_methode_vue_at ?? null } : null
 }

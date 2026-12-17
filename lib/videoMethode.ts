@@ -1,0 +1,23 @@
+// Vidéo « La structure d'un entraînement » (ACT-128), montrée à l'élève
+// avant son tout premier entraînement, sur l'écran Exercice (« / »).
+// Règles : app/components/exercice/EcranExercice.tsx ; feuille :
+// app/components/exercice/FeuilleMethode.tsx.
+
+// Short YouTube https://youtube.com/shorts/o8QlIXpcR-I (9:16).
+export const VIDEO_METHODE_ID = 'o8QlIXpcR-I'
+export const VIDEO_METHODE_URL = `https://www.youtube.com/embed/${VIDEO_METHODE_ID}?playsinline=1`
+
+// Pastille masquée sur cet appareil (✕).
+export function cleVideoMethodeMasquee(userId: string): string {
+  return `videoMethodeMasquee:${userId}`
+}
+
+export const TEXTES_VIDEO_METHODE = {
+  surtitre: 'Ta méthode',
+  titre: 'La structure d’un entraînement',
+  sousTitre: 'Avant ton tout premier entraînement : 1 minute pour savoir comment travailler.',
+  bouton: 'J’ai compris',
+  pastille: 'Comment s’entraîner · 1 min',
+  masquer: 'Masquer',
+  indisponible: 'Vidéo indisponible',
+} as const

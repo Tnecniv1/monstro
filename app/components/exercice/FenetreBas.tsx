@@ -21,19 +21,22 @@ const ENTREE = 'cubic-bezier(0.33, 1, 0.68, 1)'
 
 export const LARGEUR_GRAND_ECRAN = 900
 
-// Vrai à partir de 900 px (même seuil que l'écran Tailwind « grand »).
-export function useGrandEcran(): boolean {
-  const [grand, setGrand] = useState(
-    () => typeof window !== 'undefined' && window.matchMedia(`(min-width: ${LARGEUR_GRAND_ECRAN}px)`).matches,
-  )
+// Vrai à partir de `px` de large (suivi des changements de taille).
+export function useLargeurMin(px: number): boolean {
+  const [ok, setOk] = useState(() => typeof window !== 'undefined' && window.matchMedia(`(min-width: ${px}px)`).matches)
   useEffect(() => {
-    const mq = window.matchMedia(`(min-width: ${LARGEUR_GRAND_ECRAN}px)`)
-    const maj = () => setGrand(mq.matches)
+    const mq = window.matchMedia(`(min-width: ${px}px)`)
+    const maj = () => setOk(mq.matches)
     maj()
     mq.addEventListener('change', maj)
     return () => mq.removeEventListener('change', maj)
-  }, [])
-  return grand
+  }, [px])
+  return ok
+}
+
+// Vrai à partir de 900 px (même seuil que l'écran Tailwind « grand »).
+export function useGrandEcran(): boolean {
+  return useLargeurMin(LARGEUR_GRAND_ECRAN)
 }
 
 function mouvementsReduits(): boolean {
@@ -41,6 +44,17 @@ function mouvementsReduits(): boolean {
 }
 
 export type FenetreBasRef = { fermer: () => Promise<void> }
+
+// Réglages optionnels de l'apparence ; sans eux, l'apparence par défaut
+// (fenêtre de 480 px, 85 % de la hauteur, rayon 20, poignée 40×4 #ECECEF, fond #111827 à 45 %).
+export type AspectFenetre = {
+  largeurCentre?: number
+  // Hauteur maximale en % de la hauteur d'écran (85 par défaut).
+  hauteurMax?: number
+  rayon?: number
+  voile?: string
+  poignee?: { hauteur: number; couleur: string }
+}
 
 const FenetreBas = forwardRef<
   FenetreBasRef,
@@ -50,9 +64,10 @@ const FenetreBas = forwardRef<
     onDemandeFermeture?: () => void
     // Fond et Échap gérés par le contenu (menu du + : clic extérieur, Échap).
     fermetureParContenu?: boolean
+    aspect?: AspectFenetre
     children: ReactNode
   }
->(function FenetreBas({ centre, label, onDemandeFermeture, fermetureParContenu = false, children }, ref) {
+>(function FenetreBas({ centre, label, onDemandeFermeture, fermetureParContenu = false, aspect, children }, ref) {
   const panneauRef = useRef<HTMLDivElement>(null)
   const fondRef = useRef<HTMLDivElement>(null)
   const demandeRef = useRef(onDemandeFermeture)
@@ -135,6 +150,7 @@ const FenetreBas = forwardRef<
         ref={fondRef}
         aria-hidden
         className="absolute inset-0 bg-[#111827]/45"
+        style={aspect?.voile ? { background: aspect.voile } : undefined}
         onClick={fermetureParContenu ? undefined : () => demandeRef.current?.()}
       />
       {centre ? (
@@ -145,6 +161,11 @@ const FenetreBas = forwardRef<
             aria-modal="true"
             aria-label={label}
             className="pointer-events-auto flex max-h-[85dvh] w-[480px] max-w-full flex-col overflow-hidden rounded-[20px] bg-white shadow-[0_24px_64px_rgba(30,34,51,0.22)]"
+            style={{
+              ...(aspect?.largeurCentre ? { width: aspect.largeurCentre } : {}),
+              ...(aspect?.hauteurMax ? { maxHeight: `${aspect.hauteurMax}dvh` } : {}),
+              ...(aspect?.rayon ? { borderRadius: aspect.rayon } : {}),
+            }}
           >
             {children}
           </div>
@@ -156,6 +177,10 @@ const FenetreBas = forwardRef<
           aria-modal="true"
           aria-label={label}
           className="absolute inset-x-0 bottom-0 flex max-h-[85dvh] flex-col overflow-hidden rounded-t-[20px] bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_32px_rgba(30,34,51,0.16)]"
+          style={{
+            ...(aspect?.rayon ? { borderTopLeftRadius: aspect.rayon, borderTopRightRadius: aspect.rayon } : {}),
+            ...(aspect?.hauteurMax ? { maxHeight: `${aspect.hauteurMax}dvh` } : {}),
+          }}
         >
           <div
             onPointerDown={debut}
@@ -164,7 +189,11 @@ const FenetreBas = forwardRef<
             onPointerCancel={fin}
             className="flex shrink-0 cursor-grab touch-none justify-center pb-1 pt-2.5 active:cursor-grabbing"
           >
-            <span aria-hidden className="h-1 w-10 rounded-full bg-[#ECECEF]" />
+            <span
+              aria-hidden
+              className="h-1 w-10 rounded-full bg-[#ECECEF]"
+              style={aspect?.poignee ? { height: aspect.poignee.hauteur, background: aspect.poignee.couleur } : undefined}
+            />
           </div>
           {children}
         </div>

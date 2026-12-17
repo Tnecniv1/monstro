@@ -8,6 +8,8 @@ import { useFilQuestions } from '../../forum/FilQuestions'
 import { ajouterPhotos } from '../../forum/PhotosMessage'
 import { TICKET_COLUMNS } from '../../forum/types'
 import { cleBloc } from '@/lib/fil/regles'
+import { createClient } from '@/lib/supabase/client'
+import { TEXTES_VIDEO_METHODE, cleVideoMethodeMasquee } from '@/lib/videoMethode'
 import { useFilContexte } from '../FilProvider'
 import AnneauPixels from './AnneauPixels'
 import BandeauReponse from './BandeauReponse'
@@ -26,6 +28,7 @@ import { formatDuree, libelleErreurs, type ExerciceAffiche, type LigneHistorique
 // Grille des pixels et Suggestion chargées à la première ouverture.
 const GrillePixels = dynamic(() => import('./GrillePixels'), { ssr: false })
 const Suggestion = dynamic(() => import('./Suggestion'), { ssr: false })
+const FeuilleMethode = dynamic(() => import('./FeuilleMethode'), { ssr: false })
 
 // Écran Exercice (EN TEST : lib/featureFlags.ts), « / » du web. Port de
 // monstro-expo screens/ExerciceScreen.tsx (grand écran) : colonne centrée
@@ -63,11 +66,23 @@ const Suggestion = dynamic(() => import('./Suggestion'), { ssr: false })
 // useFilQuestions n'est alors pas utilisé : aucune requête ni lecture forum).
 // Tout en haut, BandeauReponse : réponse de Vincent non lue sur un autre
 // exercice.
+// Vidéo « La structure d'un entraînement » (videoMethode, app/page.tsx :
+// élève sans aucune session) : la feuille « Ta méthode » s'ouvre seule une
+// fois si video_methode_vue_at est null (dès qu'aucun autre panneau n'est
+// ouvert) ; sa fermeture écrit video_methode_vue_at. Pastille sous la ligne
+// de la feuille (pas en lecture ni sur l'état vide) qui la rouvre ; ✕ la
+// masque sur cet appareil (localStorage). Dès qu'une session existe,
+// videoMethode vaut null : ni feuille ni pastille.
+
+// Vidéo méthode : null = rien à montrer ; vueAt = video_methode_vue_at.
+export type VideoMethode = { vueAt: string | null } | null
 
 const VERT = '#16784C'
 const VERT_FOND = '#E7F6EE'
 const ROUGE = '#B8472A'
 const ROUGE_FOND = '#FDEEE9'
+const VIOLET = '#6D28D9'
+const VIOLET_FOND = '#F3EEFD'
 
 function aUneCorrection(exercice: ExerciceAffiche): boolean {
   return exercice.correctionUrl !== null || exercice.correctionHtml !== null
@@ -79,6 +94,7 @@ export default function EcranExercice({
   donnees,
   choix,
   conversations = false,
+  videoMethode = null,
 }: {
   userId: string
   isAdmin: boolean
@@ -87,6 +103,7 @@ export default function EcranExercice({
   donnees: DonneesEcran
   // ?choix= de l'adresse (aperçu choisi dans Suggestion).
   choix: { feuilleId: string; exo: number } | null
+  videoMethode?: VideoMethode
 }) {
   const router = useRouter()
   const grand = useGrandEcran()
@@ -123,6 +140,52 @@ export default function EcranExercice({
   const [suggestion, setSuggestion] = useState<{ attente: DonneesEcran | null } | null>(null)
   const [creation, setCreation] = useState(false)
   const [erreurCreation, setErreurCreation] = useState<string | null>(null)
+
+  // Vidéo méthode : feuille ouverte ; ouverture automatique déjà faite ;
+  // pastille masquée sur cet appareil (null : pas encore lu).
+  const [methode, setMethode] = useState(false)
+  const [methodeAutoFaite, setMethodeAutoFaite] = useState(false)
+  const methodeEcrite = useRef(false)
+  const [pastilleMasquee, setPastilleMasquee] = useState<boolean | null>(null)
+  const autrePanneau = menu || suggestion !== null || grille !== null
+  useEffect(() => {
+    if (methodeAutoFaite || !videoMethode || videoMethode.vueAt || autrePanneau) return
+    setMethodeAutoFaite(true)
+    setMethode(true)
+  }, [methodeAutoFaite, videoMethode, autrePanneau])
+
+  useEffect(() => {
+    let masquee = false
+    try {
+      masquee = window.localStorage.getItem(cleVideoMethodeMasquee(userId)) === '1'
+    } catch {
+      // localStorage indisponible : pastille affichée.
+    }
+    setPastilleMasquee(masquee)
+  }, [userId])
+
+  function masquerPastille() {
+    setPastilleMasquee(true)
+    try {
+      window.localStorage.setItem(cleVideoMethodeMasquee(userId), '1')
+    } catch {
+      // Masquée pour cet affichage seulement.
+    }
+  }
+
+  // Fermeture de la feuille : video_methode_vue_at écrit (s'il était null),
+  // une seule fois ; un échec est journalisé.
+  async function methodeFermee() {
+    setMethode(false)
+    if (!videoMethode || videoMethode.vueAt || methodeEcrite.current) return
+    methodeEcrite.current = true
+    const { error } = await createClient()
+      .from('user_profile')
+      .update({ video_methode_vue_at: new Date().toISOString() })
+      .eq('id', userId)
+      .is('video_methode_vue_at', null)
+    if (error) console.error('[écran exercice] video_methode_vue_at', error.message)
+  }
 
   const idAffiche = enLecture ? lu?.bilan.id ?? null : exercice?.entrainement?.id ?? null
   useEffect(() => {
@@ -332,6 +395,9 @@ export default function EcranExercice({
           <p className="mt-0.5 line-clamp-2 text-[15px] text-[#6B6D80]">
             {cat?.chaotique ? `Problème chaotique · ${affiche.titreFeuille}` : affiche.titreFeuille}
           </p>
+          {!enLecture && videoMethode && pastilleMasquee === false && (
+            <PastilleMethode onOuvrir={() => setMethode(true)} onMasquer={masquerPastille} />
+          )}
         </div>
         <EnonceExercice exercice={affiche} titre={titre} onglet={ongletAffiche} />
         <div className="mt-10">
@@ -471,6 +537,41 @@ export default function EcranExercice({
           onFermer={suggestionFermee}
         />
       )}
+
+      {methode && <FeuilleMethode onFermee={methodeFermee} />}
+    </div>
+  )
+}
+
+// Pastille « Comment s'entraîner · 1 min » : ouvre la feuille « Ta méthode » ;
+// ✕ (bouton séparé) la masque sur cet appareil.
+function PastilleMethode({ onOuvrir, onMasquer }: { onOuvrir: () => void; onMasquer: () => void }) {
+  return (
+    <div className="mt-2.5 flex">
+      <div className="flex h-9 items-center rounded-full" style={{ background: VIOLET_FOND }}>
+        <button
+          type="button"
+          onClick={onOuvrir}
+          className="flex h-9 items-center gap-2 rounded-full pl-1.5 pr-1 text-[13px] font-bold"
+          style={{ color: VIOLET }}
+        >
+          <span aria-hidden className="flex h-6 w-6 items-center justify-center rounded-full" style={{ background: VIOLET }}>
+            <svg width="10" height="10" viewBox="0 0 10 10">
+              <path d="M3 1.5v7l5.5-3.5z" fill="#fff" />
+            </svg>
+          </span>
+          {TEXTES_VIDEO_METHODE.pastille}
+        </button>
+        <button
+          type="button"
+          onClick={onMasquer}
+          aria-label={TEXTES_VIDEO_METHODE.masquer}
+          className="flex h-9 min-w-[32px] items-center justify-center rounded-full pr-1.5 text-[13px] font-bold"
+          style={{ color: '#9B7BE0' }}
+        >
+          ✕
+        </button>
+      </div>
     </div>
   )
 }
