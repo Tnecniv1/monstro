@@ -1,20 +1,33 @@
 import type { createClient } from '@/lib/supabase/server'
-import { classerExercice, cleExercice, etapesDeLEleve, type EtapeProgression, type EtatsExercices } from './progression'
+import {
+  classerExercice,
+  cleExercice,
+  etapesDeLEleve,
+  insererConsolidations,
+  type ConsolidationProgression,
+  type EtapeProgression,
+  type EtatsExercices,
+} from './progression'
 import type { FaitDate, FeuilleChaotique } from './accompagnement'
 
 type Client = ReturnType<typeof createClient>
 
 export type EtapeAccueil = EtapeProgression & {
   id: string
-  type: 'feuille' | 'examen'
+  // consolidation : feuille ajoutée par l'élève (règle C, progression.ts).
+  type: 'feuille' | 'examen' | 'consolidation'
   libelle: string | null
   titre: string | null
+  // Consolidation : étape de base qu'elle précède (null si supprimée) ;
+  // null pour les étapes du parcours.
+  avantEtapeId: string | null
 }
 
 export type ParcoursAccueil = {
   nom: string
   dateObjectif: string | null
-  // Étapes qui concernent l'élève (règle B appliquée), triées par ordre.
+  // Étapes qui concernent l'élève (règle B appliquée), triées par ordre, avec
+  // ses consolidations insérées avant leur étape (règle C).
   etapes: EtapeAccueil[]
   // Étape de départ du test de positionnement (règle A) ; null : début.
   etapeDepartId: string | null
@@ -57,6 +70,15 @@ type LigneEtape = {
   feuille: { titre: string; volume: number } | null
 }
 
+type LigneConsolidation = {
+  id: string
+  feuille_id: string
+  avant_etape_id: string | null
+  ordre: number
+  created_at: string
+  feuille: { titre: string; volume: number } | null
+}
+
 type LigneEntrainement = {
   feuille_id: string
   ref_exo: number
@@ -86,6 +108,7 @@ export async function chargerParcoursEleve(supabase: Client, userId: string): Pr
     { data: etapes, error: errEtapes },
     { data: entrainements, error: errEnt },
     { data: accompagnements, error: errAcc },
+    { data: consolidations, error: errCons },
   ] = await Promise.all([
     supabase.from('parcours').select('nom').eq('id', assignation.parcours_id).maybeSingle(),
     supabase
@@ -102,12 +125,20 @@ export async function chargerParcoursEleve(supabase: Client, userId: string): Pr
       .select('id, feuille_id, rythme, exo_debut, exo_fin, ordre, created_at, feuille:feuille_entrainement ( titre, volume )')
       .eq('parcours_id', assignation.parcours_id)
       .order('ordre'),
+    supabase
+      .from('parcours_eleve_consolidation')
+      .select('id, feuille_id, avant_etape_id, ordre, created_at, feuille:feuille_entrainement ( titre, volume )')
+      .eq('user_id', userId)
+      .eq('parcours_id', assignation.parcours_id)
+      .order('ordre'),
   ])
   if (errParcours) console.error('[accueil] parcours', errParcours)
   if (errEtapes) console.error('[accueil] parcours_etape', errEtapes)
   if (errEnt) console.error('[accueil] entrainement', errEnt)
   // Sans les feuilles chaotiques, le parcours fonctionne comme avant.
   if (errAcc) console.error('[accueil] parcours_accompagnement', errAcc)
+  // Sans les consolidations, le parcours de base fonctionne comme avant.
+  if (errCons) console.error('[accueil] parcours_eleve_consolidation', errCons)
   if (!parcours) return null
 
   let activiteEnCours = false
@@ -150,13 +181,43 @@ export async function chargerParcoursEleve(supabase: Client, userId: string): Pr
     exo_fin: e.exo_fin,
     titre: e.feuille?.titre ?? null,
     volume: e.feuille?.volume ?? null,
+    avantEtapeId: null,
   }))
   const etapeDepartId: string | null = assignation.etape_depart_id ?? null
+  const lignesConsolidation = (consolidations ?? []) as unknown as LigneConsolidation[]
+  const titresConsolidation = new Map(lignesConsolidation.map((c) => [c.id, c.feuille?.titre ?? null]))
+  const aConsolider: ConsolidationProgression[] = lignesConsolidation.map((c) => ({
+    id: c.id,
+    feuille_id: c.feuille_id,
+    avantEtapeId: c.avant_etape_id,
+    ordre: c.ordre,
+    created_at: c.created_at,
+    volume: c.feuille?.volume ?? null,
+  }))
+  const etapesEleve = insererConsolidations(
+    etapesDeLEleve(toutes, exercices, { etapeDepartId, assigneLe: assignation.created_at }),
+    aConsolider,
+    exercices,
+    etapeDepartId,
+    (c, ordre): EtapeAccueil => ({
+      id: c.id,
+      ordre,
+      created_at: c.created_at,
+      type: 'consolidation',
+      libelle: null,
+      feuille_id: c.feuille_id,
+      exo_debut: null,
+      exo_fin: null,
+      titre: titresConsolidation.get(c.id) ?? null,
+      volume: c.volume,
+      avantEtapeId: c.avantEtapeId,
+    })
+  )
 
   return {
     nom: parcours.nom,
     dateObjectif: assignation.date_objectif,
-    etapes: etapesDeLEleve(toutes, exercices, { etapeDepartId, assigneLe: assignation.created_at }),
+    etapes: etapesEleve,
     etapeDepartId,
     exercices,
     chaotiques: ((accompagnements ?? []) as unknown as LigneChaotique[]).map((c) => ({

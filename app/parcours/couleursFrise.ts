@@ -10,11 +10,14 @@ export const BORDURE = '#ECECEF'
 // pastille de rythme.
 export const SARCELLE = '#0F766E'
 export const SARCELLE_FOND = '#E6F4F2'
+// Étiquette « Consolidation ».
+export const CONSOLIDATION_TEXTE = '#5A5B6B'
+export const CONSOLIDATION_FOND = '#F0F0F3'
 
 // Segments et traits : violets pour les étapes terminées et l'étape en
-// cours, gris pour les étapes à venir. « arrivee » : segment vers l'arrivée,
+// cours, gris pour les étapes à venir ou en pause. « arrivee » : segment vers l'arrivée,
 // violet si tout le parcours est fait.
 export function couleurSegment(statut: StatutEtape | 'arrivee', termine = false) {
   if (statut === 'arrivee') return termine ? VIOLET : GRIS_FRISE
-  return statut === 'a_venir' ? GRIS_FRISE : VIOLET
+  return statut === 'a_venir' || statut === 'en_pause' ? GRIS_FRISE : VIOLET
 }

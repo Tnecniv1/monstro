@@ -6,6 +6,7 @@ import FriseParcours from './FriseParcours'
 import { construireFrise } from './frise'
 import { chargerParcoursEleve } from '@/lib/parcours/charger'
 import { calculerProgression } from '@/lib/parcours/progression'
+import { etapeDeReprise, feuillesAjoutables } from '@/lib/parcours/consolidation'
 import GraphiqueConcentration, { type SessionRaw } from './GraphiqueConcentration'
 import GraphiqueTauxReussite from './GraphiqueTauxReussite'
 import GraphiqueErreurs, { type ErreurRaw } from './GraphiqueErreurs'
@@ -80,6 +81,21 @@ export default async function ParcoursPage() {
     return null
   })
   const progression = parcours ? calculerProgression(parcours.etapes, parcours.exercices, parcours.etapeDepartId) : null
+  const frise = parcours && progression ? construireFrise(parcours, progression, historique) : null
+
+  // Plein écran : feuilles que l'élève peut ajouter, et étape qu'il reprendra
+  // ensuite (titre de la frise, préfixe d'examen retiré). Sans liste (erreur),
+  // l'ajout affiche « Aucune feuille à ajouter ».
+  const groupesAjoutables = parcours
+    ? await feuillesAjoutables(supabase, parcours).catch((e: Error) => {
+        console.error('[parcours] feuilles ajoutables', e.message)
+        return []
+      })
+    : []
+  const etapeReprise = parcours && progression ? etapeDeReprise(parcours, progression) : null
+  const reprise = etapeReprise
+    ? frise?.etapes.find((e) => e.id === etapeReprise.id)?.titre ?? etapeReprise.titre ?? 'l’étape en cours'
+    : null
 
   return (
     <div className="min-h-screen bg-bg">
@@ -88,9 +104,9 @@ export default async function ParcoursPage() {
         <Link href="/" className="text-sm text-text-muted hover:text-text-secondary transition-colors">← Monstro</Link>
         <h1 className="text-2xl font-bold text-text-primary">Parcours</h1>
 
-        {parcours && progression ? (
+        {frise ? (
           /* Section Parcours (élève qui a un parcours) : frise verticale */
-          <FriseParcours frise={construireFrise(parcours, progression, historique)} />
+          <FriseParcours frise={frise} ajout={{ groupes: groupesAjoutables, reprise }} />
         ) : (
           /* Section Historique */
           <section className="space-y-3 bg-surface border border-border rounded-2xl p-5">

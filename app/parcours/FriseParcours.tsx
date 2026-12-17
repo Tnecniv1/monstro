@@ -1,7 +1,17 @@
 import type { ChaotiqueFrise, EtapeFrise, Frise } from './frise'
-import { BORDURE, couleurSegment, SARCELLE, SARCELLE_FOND, TEXTE, VIOLET, VIOLET_FOND } from './couleursFrise'
+import {
+  BORDURE,
+  CONSOLIDATION_FOND,
+  CONSOLIDATION_TEXTE,
+  couleurSegment,
+  SARCELLE,
+  SARCELLE_FOND,
+  TEXTE,
+  VIOLET,
+  VIOLET_FOND,
+} from './couleursFrise'
 import { jakarta } from './police'
-import PleinEcranParcours from './PleinEcranParcours'
+import PleinEcranParcours, { type Ajout } from './PleinEcranParcours'
 
 // Bloc « Parcours » de /parcours, pour un élève qui a un parcours : frise
 // verticale du départ (positionnement) à l'arrivée (objectif), une ligne par
@@ -20,7 +30,7 @@ const AXE = 9 // left de la ligne de 2px : centre à 10px
 
 const COLONNES = 'grid grid-cols-[minmax(0,1fr)_140px_72px_88px_96px] items-center gap-3'
 
-export default function FriseParcours({ frise }: { frise: Frise }) {
+export default function FriseParcours({ frise, ajout }: { frise: Frise; ajout: Ajout }) {
   const { objectif, etapes, termine, chaotiques } = frise
   const versArrivee = couleurSegment('arrivee', termine)
 
@@ -33,7 +43,7 @@ export default function FriseParcours({ frise }: { frise: Frise }) {
         <h2 className="min-w-0 truncate text-sm font-semibold uppercase tracking-wide text-text-muted">
           Parcours · {objectif}
         </h2>
-        {etapes.length > 0 && <PleinEcranParcours frise={frise} />}
+        {etapes.length > 0 && <PleinEcranParcours frise={frise} ajout={ajout} />}
       </div>
 
       {etapes.length === 0 ? (
@@ -154,7 +164,13 @@ function LigneEtape({ etape, segmentBas }: { etape: EtapeFrise; segmentBas: stri
             titre={etape.titre}
             gras={courante}
             deuxLignes={etape.examen}
-            badge={etape.examen ? { texte: 'Examen', couleur: VIOLET, fond: VIOLET_FOND } : null}
+            badge={
+              etape.examen
+                ? { texte: 'Examen', couleur: VIOLET, fond: VIOLET_FOND }
+                : etape.consolidation
+                  ? { texte: 'Consolidation', couleur: CONSOLIDATION_TEXTE, fond: CONSOLIDATION_FOND }
+                  : null
+            }
             plage={etape.plage}
           />
           <Colonnes ligne={etape} />
@@ -232,7 +248,7 @@ function Colonnes({
   ligne,
   couleurBarre = VIOLET,
 }: {
-  ligne: Omit<EtapeFrise, 'id' | 'titre' | 'examen' | 'plage' | 'statut'>
+  ligne: Omit<EtapeFrise, 'id' | 'titre' | 'examen' | 'consolidation' | 'plage' | 'statut'>
   couleurBarre?: string
 }) {
   return (

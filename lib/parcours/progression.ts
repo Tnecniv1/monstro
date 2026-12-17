@@ -8,6 +8,7 @@
 // à l'étape de départ sont acquises par le test ; elles ne sont jamais l'étape
 // en cours. Départ introuvable (supprimé) : comportement normal.
 // Règle B (étapes ajoutées après l'assignation) : voir etapesDeLEleve.
+// Règle C (consolidations ajoutées par l'élève) : voir insererConsolidations.
 
 export type EtapeProgression = {
   id: string
@@ -175,6 +176,55 @@ export function etapesDeLEleve<E extends EtapeProgression>(
   const ordreP0 = initiales[etapeCouranteIndex].ordre
 
   return etapes.filter((e) => !apresCoup(e) || e.id === assignation.etapeDepartId || e.ordre >= ordreP0)
+}
+
+// Consolidation : feuille ajoutée par l'élève (ou un admin) à son parcours
+// (table parcours_eleve_consolidation). Elle se fait avant l'étape qui était
+// en cours au moment de l'ajout (avantEtapeId) ; plusieurs consolidations
+// devant la même étape se font dans l'ordre d'ajout. Terminée quand tous ses
+// exercices sont faits (calculé, pas stocké).
+export type ConsolidationProgression = {
+  id: string
+  feuille_id: string
+  // null : l'étape a été supprimée.
+  avantEtapeId: string | null
+  ordre: number
+  created_at: string
+  volume: number | null
+}
+
+// Règle C (consolidations) : insère chaque consolidation dans la liste des
+// étapes (déjà filtrée par la règle B), juste avant son étape, en étape sur
+// toute la feuille, de même ordre que son étape (jamais acquise par le test
+// puisque son étape était en cours). calculerProgression en fait alors
+// l'étape en cours tant qu'elle n'est pas finie, puis reprend l'étape
+// suivante là où l'élève s'était arrêté. Étape introuvable (supprimée,
+// retirée par la règle B) : avant l'étape en cours calculée sans les
+// consolidations, ou en fin de parcours s'il n'y en a pas.
+// faire(c, ordre) construit l'étape à insérer (champs propres à l'appelant).
+export function insererConsolidations<E extends EtapeProgression>(
+  etapes: E[],
+  consolidations: ConsolidationProgression[],
+  exercices: EtatsExercices,
+  etapeDepartId: string | null,
+  faire: (c: ConsolidationProgression, ordre: number) => E
+): E[] {
+  if (consolidations.length === 0) return etapes
+  const { etapeCouranteIndex } = calculerProgression(etapes, exercices, etapeDepartId)
+  const parDefaut = etapeCouranteIndex !== null ? etapes[etapeCouranteIndex].id : null
+  const avant = new Map<string | null, ConsolidationProgression[]>()
+  for (const c of consolidations.slice().sort((a, b) => a.ordre - b.ordre)) {
+    const cible = c.avantEtapeId && etapes.some((e) => e.id === c.avantEtapeId) ? c.avantEtapeId : parDefaut
+    avant.set(cible, [...(avant.get(cible) ?? []), c])
+  }
+  const resultat: E[] = []
+  for (const e of etapes) {
+    for (const c of avant.get(e.id) ?? []) resultat.push(faire(c, e.ordre))
+    resultat.push(e)
+  }
+  const dernier = etapes.length > 0 ? etapes[etapes.length - 1].ordre : 0
+  for (const c of avant.get(null) ?? []) resultat.push(faire(c, dernier))
+  return resultat
 }
 
 // Date du jour à Paris, 'AAAA-MM-JJ'. Assemblée à partir des champs de

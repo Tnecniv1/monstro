@@ -1,5 +1,6 @@
 import type { ParcoursAccueil } from '@/lib/parcours/charger'
 import { cleExercice, plageEtape, type EtapeProgression, type Progression } from '@/lib/parcours/progression'
+import { etapeDeReprise } from '@/lib/parcours/consolidation'
 import { formatTemps } from './format'
 import type { EntHistorique } from './TableauHistorique'
 
@@ -14,13 +15,17 @@ import type { EntHistorique } from './TableauHistorique'
 // ref_exo est dans la plage (null sinon).
 // Les étapes d'avant l'étape de départ (acquises par le test de
 // positionnement, règle A) ne figurent pas dans la frise.
+// Consolidations (règle C) : à leur place dans la frise, avant leur étape ;
+// tant que l'une d'elles est en cours, l'étape à reprendre est « en pause ».
 
-export type StatutEtape = 'terminee' | 'en_cours' | 'a_venir'
+export type StatutEtape = 'terminee' | 'en_cours' | 'en_pause' | 'a_venir'
 
 export type EtapeFrise = {
   id: string
   titre: string
   examen: boolean
+  // Feuille ajoutée par l'élève (étiquette « Consolidation »).
+  consolidation: boolean
   // Plage restreinte (exo_debut ou exo_fin) : « ex. debut–fin ».
   plage: string | null
   faits: number
@@ -35,7 +40,7 @@ export type EtapeFrise = {
   statut: StatutEtape
 }
 
-export type ChaotiqueFrise = Omit<EtapeFrise, 'examen' | 'statut'> & { rythme: number }
+export type ChaotiqueFrise = Omit<EtapeFrise, 'examen' | 'consolidation' | 'statut'> & { rythme: number }
 
 export type Frise = {
   objectif: string
@@ -88,18 +93,30 @@ export function construireFrise(
   historique: EntHistorique[]
 ): Frise {
   const etapes: EtapeFrise[] = []
+  const courante = progression.etapeCouranteIndex
+  // Une consolidation est en cours : l'étape qu'elle précède est en pause.
+  const enPause =
+    courante !== null && parcours.etapes[courante].type === 'consolidation'
+      ? etapeDeReprise(parcours, progression)?.id ?? null
+      : null
   parcours.etapes.forEach((e, i) => {
     if (progression.acquisParTest[i]) return
     const { debut, fin } = plageEtape(e)
-    const courante = progression.etapeCouranteIndex
     const statut: StatutEtape =
-      courante === null || i < courante ? 'terminee' : i === courante ? 'en_cours' : 'a_venir'
+      courante === null || i < courante
+        ? 'terminee'
+        : i === courante
+          ? 'en_cours'
+          : e.id === enPause
+            ? 'en_pause'
+            : 'a_venir'
     const examen = e.type === 'examen'
     const titre = e.titre ?? 'Feuille introuvable'
     etapes.push({
       id: e.id,
       titre: examen ? titreExamen(titre) : titre,
       examen,
+      consolidation: e.type === 'consolidation',
       plage: plage(e, debut, fin),
       statut,
       ...stats(
