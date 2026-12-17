@@ -1,20 +1,26 @@
-// Onboarding en 4 étapes (/bienvenue) : Objectif → Positionnement → Agora →
-// Introduction. Pur TypeScript, sans import : utilisable dans le middleware
-// (edge) comme dans la page.
+// Onboarding v2 (/bienvenue, ACT-128) : Objectif → Présentation du parcours →
+// Test de positionnement → Positionnement (résultat). Pur TypeScript, sans
+// import : utilisable dans le middleware (edge) comme dans la page.
 //
 // Concerne un élève (rôle etudiant) avec l'accès complet. Il reprend à la
 // première étape non faite :
+// - user_profile.onboarding_termine_at rempli → aucune (posé par « C'est
+//   parti » ; rempli aussi pour les élèves qui ont fini l'ancien onboarding) ;
 // 1. objectif : pas de ligne parcours_eleve ;
-// 2. positionnement : parcours_eleve.positionnement_at null ;
-// 3. agora : script1_ouvert_at ET agora_valide_at null (un élève qui a déjà
-//    ouvert le Script #1 ne la voit jamais) ;
-// 4. introduction : user_profile.script1_ouvert_at null.
+// 2. test : parcours_eleve.positionnement_at null (l'écran Présentation
+//    s'affiche d'abord, puis « Faire le test » ouvre le test) ;
+// 3. positionnement : sinon (écran de résultat, jusqu'à « C'est parti »).
+// L'Agora et le Script #1 ne font plus partie de l'onboarding.
 
 export const ROUTE_ONBOARDING = '/bienvenue'
 
-export type EtapeOnboarding = 'objectif' | 'positionnement' | 'agora' | 'introduction'
+export type EtapeOnboarding = 'objectif' | 'test' | 'positionnement'
 
-export const ETAPES_ONBOARDING: EtapeOnboarding[] = ['objectif', 'positionnement', 'agora', 'introduction']
+// Segments de la barre de progression : l'étape « test » en couvre deux
+// (Présentation, puis Test).
+export type SegmentOnboarding = 'objectif' | 'presentation' | 'test' | 'positionnement'
+
+export const SEGMENTS_ONBOARDING: SegmentOnboarding[] = ['objectif', 'presentation', 'test', 'positionnement']
 
 // Même règle que hasAppAccess (lib/access.ts), recopiée pour garder ce
 // fichier sans import.
@@ -25,17 +31,15 @@ function accesComplet(plan: string | null | undefined): boolean {
 export function etapeOnboarding(p: {
   role: string | null | undefined
   plan: string | null | undefined
-  script1OuvertAt: string | null | undefined
-  agoraValideAt: string | null | undefined
+  onboardingTermineAt: string | null | undefined
   // null : pas de ligne parcours_eleve.
   assignation: { positionnement_at: string | null } | null
 }): EtapeOnboarding | null {
   if (p.role !== 'etudiant' || !accesComplet(p.plan)) return null
+  if (p.onboardingTermineAt) return null
   if (!p.assignation) return 'objectif'
-  if (!p.assignation.positionnement_at) return 'positionnement'
-  if (!p.script1OuvertAt && !p.agoraValideAt) return 'agora'
-  if (!p.script1OuvertAt) return 'introduction'
-  return null
+  if (!p.assignation.positionnement_at) return 'test'
+  return 'positionnement'
 }
 
 // Relation un-à-un user_profile → parcours_eleve : Supabase renvoie un objet

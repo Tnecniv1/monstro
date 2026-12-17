@@ -77,7 +77,7 @@ export async function middleware(request: NextRequest) {
     // Une seule requête : profil et ligne parcours_eleve (relation un-à-un).
     const lecture = await supabase
       .from('user_profile')
-      .select('plan, role, script1_ouvert_at, agora_valide_at, parcours_eleve ( positionnement_at )')
+      .select('plan, role, onboarding_termine_at, parcours_eleve ( positionnement_at )')
       .eq('id', user.id)
       .single()
     let profile = lecture.data
@@ -101,8 +101,7 @@ export async function middleware(request: NextRequest) {
       const etape = etapeOnboarding({
         role: profile.role,
         plan: profile.plan,
-        script1OuvertAt: profile.script1_ouvert_at,
-        agoraValideAt: profile.agora_valide_at,
+        onboardingTermineAt: profile.onboarding_termine_at,
         assignation: premiereAssignation(profile.parcours_eleve),
       })
       // Onboarding à faire : aucune autre page tant qu'il n'est pas fini.

@@ -78,7 +78,7 @@ function stats(
 
 // Titre affiché d'une étape d'examen : sans le préfixe « Exam - » (l'étiquette
 // « Examen » suffit). Titre entier s'il ne reste rien après le préfixe.
-function titreExamen(titre: string): string {
+export function titreExamen(titre: string): string {
   const sans = titre.replace(/^exam(en)?\s*[-–—:]\s*/i, '')
   return sans === '' ? titre : sans
 }

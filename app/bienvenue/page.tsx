@@ -3,13 +3,10 @@ import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { etapeOnboarding, premiereAssignation } from '@/lib/onboarding'
 import { rattacherQuestionsParSet } from '@/lib/parcours/positionnement'
-import type { ForumScriptEtape } from '../forum/types'
-import OnboardingClient, {
-  type DonneesOnboarding,
-  type EtapeBienvenue,
-  type QuestionBienvenue,
-  type SuiveurAgora,
-} from './OnboardingClient'
+import { formaterMoment } from '@/lib/client/analyseReponse'
+import { titreExamen } from '../parcours/frise'
+import { calculerBilan, type ReponseLue } from './bilan'
+import OnboardingClient, { type DonneesOnboarding, type EtapeBienvenue, type QuestionBienvenue } from './OnboardingClient'
 
 export const metadata: Metadata = { title: 'Bienvenue · Monstro' }
 export const dynamic = 'force-dynamic'
@@ -36,10 +33,15 @@ type LigneQuestion = {
   image_url: string | null
 }
 
-// Onboarding en 3 étapes (règles dans lib/onboarding.ts). Le middleware y
-// envoie l'élève tant qu'il n'a pas fini ; la page recalcule l'étape et ne
-// charge que ce dont elle a besoin. Une erreur de lecture affiche un message
-// et « Réessayer », jamais un écran blanc.
+type Assignation = { parcours_id: string; positionnement_at: string | null; etape_depart_id: string | null }
+
+type Client = ReturnType<typeof createClient>
+
+// Onboarding v2 (règles dans lib/onboarding.ts) : Objectif → Présentation →
+// Test → Positionnement. Le middleware y envoie l'élève tant qu'il n'a pas
+// fini ; la page recalcule l'étape et ne charge que ce dont elle a besoin.
+// Une erreur de lecture affiche un message et « Réessayer », jamais un écran
+// blanc.
 export default async function BienvenuePage() {
   const supabase = createClient()
   const {
@@ -49,7 +51,7 @@ export default async function BienvenuePage() {
 
   const { data: profile, error: errProfil } = await supabase
     .from('user_profile')
-    .select('role, plan, script1_ouvert_at, agora_valide_at, parcours_eleve ( parcours_id, positionnement_at )')
+    .select('role, plan, onboarding_termine_at, premiere_session_at, parcours_eleve ( parcours_id, positionnement_at, etape_depart_id )')
     .eq('id', user.id)
     .single()
   if (errProfil || !profile) {
@@ -57,145 +59,170 @@ export default async function BienvenuePage() {
     return <OnboardingClient userId={user.id} donnees={{ etape: null, erreur: 'Impossible de charger ton profil.' }} />
   }
 
-  const assignation = premiereAssignation(
-    profile.parcours_eleve as { parcours_id: string; positionnement_at: string | null } | { parcours_id: string; positionnement_at: string | null }[] | null
-  )
+  const assignation = premiereAssignation(profile.parcours_eleve as Assignation | Assignation[] | null)
   const etape = etapeOnboarding({
     role: profile.role,
     plan: profile.plan,
-    script1OuvertAt: profile.script1_ouvert_at,
-    agoraValideAt: profile.agora_valide_at,
+    onboardingTermineAt: profile.onboarding_termine_at as string | null,
     assignation,
   })
   if (!etape) redirect('/')
 
-  return (
-    <OnboardingClient
-      key={etape}
-      userId={user.id}
-      donnees={await charger(supabase, etape, assignation?.parcours_id ?? null, user.id)}
-    />
-  )
+  let donnees: DonneesOnboarding
+  if (etape === 'objectif') donnees = await chargerObjectifs(supabase)
+  else if (etape === 'test') donnees = await chargerTest(supabase, assignation!.parcours_id)
+  else
+    donnees = await chargerPositionnement(
+      supabase,
+      user.id,
+      assignation!,
+      (profile.premiere_session_at as string | null) ?? null
+    )
+
+  return <OnboardingClient key={etape} userId={user.id} donnees={donnees} />
 }
 
-async function charger(
-  supabase: ReturnType<typeof createClient>,
-  etape: 'objectif' | 'positionnement' | 'agora' | 'introduction',
-  parcoursId: string | null,
-  userId: string
-): Promise<DonneesOnboarding> {
-  if (etape === 'objectif') {
-    const { data, error } = await supabase
-      .from('parcours')
-      .select('id, nom, description')
-      .eq('actif', true)
-      .order('ordre')
-      .order('created_at')
-    if (error) {
-      console.error('[bienvenue] parcours', error)
-      return { etape: 'objectif', erreur: 'Impossible de charger les objectifs.' }
-    }
-    return { etape: 'objectif', parcours: data ?? [] }
+async function chargerObjectifs(supabase: Client): Promise<DonneesOnboarding> {
+  const { data, error } = await supabase
+    .from('parcours')
+    .select('id, nom, description')
+    .eq('actif', true)
+    .order('ordre')
+    .order('created_at')
+  if (error) {
+    console.error('[bienvenue] parcours', error)
+    return { etape: 'objectif', erreur: 'Impossible de charger les objectifs.' }
   }
+  return { etape: 'objectif', parcours: data ?? [] }
+}
 
-  if (etape === 'positionnement') {
-    const { data: lignesEtapes, error: errEtapes } = await supabase
+// Parcours (nom, objectif, présentation) et ses étapes, dans l'ordre.
+async function chargerParcours(supabase: Client, parcoursId: string) {
+  const [{ data: parcours, error: errParcours }, { data: lignesEtapes, error: errEtapes }] = await Promise.all([
+    supabase.from('parcours').select('id, nom, description, presentation').eq('id', parcoursId).single(),
+    supabase
       .from('parcours_etape')
       .select('id, ordre, type, feuille_id, qcm_set_id, libelle, feuille:feuille_entrainement ( titre )')
-      .eq('parcours_id', parcoursId!)
-      .order('ordre')
-    if (errEtapes) {
-      console.error('[bienvenue] parcours_etape', errEtapes)
-      return { etape: 'positionnement', erreur: 'Impossible de charger ton parcours.' }
-    }
-    const lignes = (lignesEtapes ?? []) as unknown as LigneEtape[]
-    const etapes: EtapeBienvenue[] = lignes.map((e) => ({
-      id: e.id,
-      ordre: e.ordre,
-      type: e.type,
-      titre: (e.type === 'examen' ? e.libelle : e.feuille?.titre) ?? e.feuille?.titre ?? e.libelle ?? 'Étape',
-    }))
-
-    // Questions actives des sets choisis par les étapes (qcm_positionnement),
-    // rattachées à leurs étapes par rattacherQuestionsParSet.
-    let questions: QuestionBienvenue[] = []
-    const setIds = Array.from(new Set(lignes.filter((e) => e.type === 'feuille' && e.qcm_set_id).map((e) => e.qcm_set_id!)))
-    if (setIds.length > 0) {
-      const { data: lignesQuestions, error: errQuestions } = await supabase
-        .from('qcm_positionnement')
-        .select('id, set_id, ordre, actif, enonce, choix, reponses_correctes, image_url')
-        .in('set_id', setIds)
-        .eq('actif', true)
-        .order('ordre')
-      if (errQuestions) {
-        console.error('[bienvenue] qcm_positionnement', errQuestions)
-        return { etape: 'positionnement', erreur: 'Impossible de charger le test.' }
-      }
-      questions = rattacherQuestionsParSet(lignes, (lignesQuestions ?? []) as unknown as LigneQuestion[]).map((q) => ({
-        id: q.id,
-        question_id: q.question_id,
-        etape_id: q.etape_id,
-        ordre: q.ordre,
-        reponses_correctes: q.reponses_correctes,
-        enonce: q.enonce,
-        choix: q.choix ?? [],
-        image_url: q.image_url,
-      }))
-    }
-    return { etape: 'positionnement', parcoursId: parcoursId!, etapes, questions }
+      .eq('parcours_id', parcoursId)
+      .order('ordre'),
+  ])
+  if (errParcours || !parcours || errEtapes) {
+    console.error('[bienvenue] parcours', errParcours ?? errEtapes)
+    return null
   }
-
-  if (etape === 'agora') return chargerAgora(supabase, userId)
-
-  const { data: script, error } = await supabase
-    .from('forum_scripts')
-    .select('titre, citation, etapes, video_url')
-    .eq('ordre', 1)
-    .maybeSingle()
-  if (error) {
-    console.error('[bienvenue] forum_scripts', error)
-    return { etape: 'introduction', erreur: 'Impossible de charger l’introduction.' }
-  }
+  const lignes = (lignesEtapes ?? []) as unknown as LigneEtape[]
+  const etapes: EtapeBienvenue[] = lignes.map((e) => {
+    const titre = (e.type === 'examen' ? e.libelle : e.feuille?.titre) ?? e.feuille?.titre ?? e.libelle ?? 'Étape'
+    return { id: e.id, ordre: e.ordre, type: e.type, titre: e.type === 'examen' ? titreExamen(titre) : titre }
+  })
   return {
-    etape: 'introduction',
-    script: script
-      ? {
-          titre: script.titre as string,
-          citation: (script.citation as string | null) ?? null,
-          videoUrl: (script.video_url as string | null) ?? null,
-          etapes: (Array.isArray(script.etapes) ? script.etapes : []) as ForumScriptEtape[],
-        }
-      : null,
+    parcours: {
+      id: parcours.id as string,
+      nom: parcours.nom as string,
+      description: (parcours.description as string | null) ?? null,
+      presentation: (parcours.presentation as string | null) ?? null,
+    },
+    lignes,
+    etapes,
   }
 }
 
-// Étape « Ton Agora » : numéro de l'élève (pré-rempli) et ses suiveurs actifs.
-async function chargerAgora(supabase: ReturnType<typeof createClient>, userId: string): Promise<DonneesOnboarding> {
-  const [{ data: profil, error: errProfil }, { data: liens, error: errLiens }] = await Promise.all([
-    supabase.from('user_profile').select('telephone').eq('id', userId).single(),
-    supabase
-      .from('referent_eleve')
-      .select('id, referent(prenom, nom, relation, telephone)')
-      .eq('eleve_id', userId)
-      .eq('actif', true),
-  ])
-  if (errProfil || errLiens) {
-    console.error('[bienvenue] agora', errProfil ?? errLiens)
-    return { etape: 'agora', erreur: 'Impossible de charger ton Agora.' }
+async function chargerTest(supabase: Client, parcoursId: string): Promise<DonneesOnboarding> {
+  const charge = await chargerParcours(supabase, parcoursId)
+  if (!charge) return { etape: 'test', erreur: 'Impossible de charger ton parcours.' }
+  const { parcours, lignes, etapes } = charge
+
+  // Questions actives des sets choisis par les étapes (qcm_positionnement),
+  // rattachées à leurs étapes par rattacherQuestionsParSet.
+  let questions: QuestionBienvenue[] = []
+  const setIds = Array.from(new Set(lignes.filter((e) => e.type === 'feuille' && e.qcm_set_id).map((e) => e.qcm_set_id!)))
+  if (setIds.length > 0) {
+    const { data: lignesQuestions, error: errQuestions } = await supabase
+      .from('qcm_positionnement')
+      .select('id, set_id, ordre, actif, enonce, choix, reponses_correctes, image_url')
+      .in('set_id', setIds)
+      .eq('actif', true)
+      .order('ordre')
+    if (errQuestions) {
+      console.error('[bienvenue] qcm_positionnement', errQuestions)
+      return { etape: 'test', erreur: 'Impossible de charger le test.' }
+    }
+    questions = rattacherQuestionsParSet(lignes, (lignesQuestions ?? []) as unknown as LigneQuestion[]).map((q) => ({
+      id: q.id,
+      question_id: q.question_id,
+      etape_id: q.etape_id,
+      ordre: q.ordre,
+      reponses_correctes: q.reponses_correctes,
+      enonce: q.enonce,
+      choix: q.choix ?? [],
+      image_url: q.image_url,
+    }))
   }
-  const suiveurs: SuiveurAgora[] = []
-  for (const l of (liens ?? []) as { id: string; referent: unknown }[]) {
-    const r = (Array.isArray(l.referent) ? l.referent[0] : l.referent) as
-      | { prenom: string | null; nom: string | null; relation: string | null; telephone: string | null }
-      | null
-    if (!r) continue
-    suiveurs.push({
-      lienId: l.id,
-      prenom: r.prenom ?? '',
-      nom: r.nom ?? '',
-      relation: r.relation ?? '',
-      telephone: r.telephone ?? '',
-    })
+  return { etape: 'test', parcours, etapes, questions }
+}
+
+// Résultat : réponses du dernier passage (passage_id de la réponse la plus
+// récente de l'élève sur ce parcours), avec le chapitre de chaque question.
+async function chargerPositionnement(
+  supabase: Client,
+  userId: string,
+  assignation: Assignation,
+  premiereSessionAt: string | null
+): Promise<DonneesOnboarding> {
+  const erreur: DonneesOnboarding = { etape: 'positionnement', erreur: 'Impossible de charger ton résultat.' }
+  const charge = await chargerParcours(supabase, assignation.parcours_id)
+  if (!charge) return erreur
+
+  const { data: derniere, error: errDerniere } = await supabase
+    .from('positionnement_reponse')
+    .select('passage_id')
+    .eq('user_id', userId)
+    .eq('parcours_id', assignation.parcours_id)
+    .not('passage_id', 'is', null)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (errDerniere) {
+    console.error('[bienvenue] dernier passage', errDerniere)
+    return erreur
   }
-  return { etape: 'agora', telephone: (profil?.telephone as string | null) ?? null, suiveurs }
+
+  let reponses: ReponseLue[] = []
+  if (derniere?.passage_id) {
+    const { data: lignes, error: errLignes } = await supabase
+      .from('positionnement_reponse')
+      .select('etape_id, juste, qcm_positionnement_id')
+      .eq('user_id', userId)
+      .eq('passage_id', derniere.passage_id)
+    if (errLignes) {
+      console.error('[bienvenue] réponses du passage', errLignes)
+      return erreur
+    }
+    const lues = (lignes ?? []) as { etape_id: string; juste: boolean; qcm_positionnement_id: string | null }[]
+    const ids = Array.from(new Set(lues.map((l) => l.qcm_positionnement_id).filter((id): id is string => !!id)))
+    const chapitres = new Map<string, string | null>()
+    if (ids.length > 0) {
+      const { data: questions, error: errQuestions } = await supabase
+        .from('qcm_positionnement')
+        .select('id, chapitre')
+        .in('id', ids)
+      if (errQuestions) {
+        console.error('[bienvenue] chapitres', errQuestions)
+        return erreur
+      }
+      for (const q of (questions ?? []) as { id: string; chapitre: string | null }[]) chapitres.set(q.id, q.chapitre)
+    }
+    reponses = lues.map((l) => ({
+      etape_id: l.etape_id,
+      juste: !!l.juste,
+      chapitre: l.qcm_positionnement_id ? chapitres.get(l.qcm_positionnement_id) ?? null : null,
+    }))
+  }
+
+  return {
+    etape: 'positionnement',
+    parcours: { nom: charge.parcours.nom },
+    bilan: calculerBilan(charge.etapes, assignation.etape_depart_id, reponses),
+    premiereSeance: premiereSessionAt ? formaterMoment(new Date(premiereSessionAt)) : null,
+  }
 }

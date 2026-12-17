@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { FunctionsHttpError } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/client'
 import { NIVEAUX, NIVEAUX_SCOLAIRES } from '@/lib/niveaux'
+import { normaliserTelephone } from '@/lib/telephone'
 import SelectListe from './SelectListe'
 
 type Tab = 'connexion' | 'inscription'
@@ -38,10 +39,16 @@ export default function AuthForm() {
   const [signUpPassword, setSignUpPassword] = useState('')
   const [niveauScolaire, setNiveauScolaire] = useState('')
   const [niveau, setNiveau] = useState('')
+  // Numéro WhatsApp de l'élève (obligatoire) : format français, stocké 33XXXXXXXXX.
+  const [telephone, setTelephone] = useState('')
+  const telNormalise = normaliserTelephone(telephone)
+  // Erreur affichée seulement une fois 10 chiffres saisis (pas pendant la frappe).
+  const erreurTelephone =
+    !telNormalise.ok && telephone.replace(/\D/g, '').length >= 10 ? telNormalise.erreur : null
 
   const inscriptionIncomplete =
     !prenom.trim() || !nom.trim() || !pseudo.trim() || !signUpEmail.trim() || !signUpPassword ||
-    !niveauScolaire || !niveau
+    !niveauScolaire || !niveau || !telNormalise.ok
 
   function switchTab(t: Tab) {
     setTab(t)
@@ -97,21 +104,37 @@ export default function AuthForm() {
 
   async function handleSignUp(e: React.FormEvent) {
     e.preventDefault()
-    if (inscriptionIncomplete) return
+    if (inscriptionIncomplete || !telNormalise.ok) return
     setLoading(true)
     setError(null)
-    // Le trigger handle_new_user recopie ces métadonnées dans user_profile. Pas de
-    // téléphone ici : il est demandé à l'étape « Ton Agora » de l'onboarding.
-    const { error } = await supabase.auth.signUp({
+    // Le trigger handle_new_user recopie ces métadonnées dans user_profile. Le
+    // téléphone y est aussi gardé (filet de sécurité) : il est écrit dans le
+    // profil, avec le référent « moi », par assurer_referent_moi juste après.
+    const { data, error } = await supabase.auth.signUp({
       email: signUpEmail,
       password: signUpPassword,
       options: {
-        data: { prenom, nom, pseudo: pseudo.trim(), niveau_scolaire: niveauScolaire, niveau },
+        data: {
+          prenom,
+          nom,
+          pseudo: pseudo.trim(),
+          niveau_scolaire: niveauScolaire,
+          niveau,
+          telephone: telNormalise.numero,
+        },
       },
     })
     if (error) {
       setError(error.message)
     } else {
+      // Référent « moi » + user_profile.telephone. Le compte existe déjà : un
+      // échec est journalisé sans bloquer (le numéro reste dans les métadonnées).
+      if (data.session) {
+        const { error: errMoi } = await supabase.rpc('assurer_referent_moi', { p_telephone: telNormalise.numero })
+        if (errMoi) console.error('[inscription] assurer_referent_moi', errMoi)
+      } else {
+        console.error('[inscription] pas de session après inscription : numéro gardé dans les métadonnées seulement')
+      }
       router.push('/')
       router.refresh()
     }
@@ -175,6 +198,16 @@ export default function AuthForm() {
           <Field label="Pseudo" type="text" value={pseudo} onChange={setPseudo} placeholder="@jdupont" />
           <Field label="Email" type="email" value={signUpEmail} onChange={setSignUpEmail} placeholder="toi@exemple.com" />
           <Field label="Mot de passe" type="password" value={signUpPassword} onChange={setSignUpPassword} placeholder="••••••••" />
+          <div>
+            <Field
+              label="Ton numéro WhatsApp (celui de l’étudiant, pas d’un parent)"
+              type="tel"
+              value={telephone}
+              onChange={setTelephone}
+              placeholder="06 12 34 56 78"
+            />
+            {erreurTelephone && <p className="mt-1 text-xs text-red-600">{erreurTelephone}</p>}
+          </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-gray-700 mb-1">Classe</label>

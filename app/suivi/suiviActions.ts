@@ -212,21 +212,20 @@ export async function chargerSituationAction(): Promise<Situation> {
 }
 
 // ---------------------------------------------------------------------------
-// Vue Position : avancée des élèves dans les 9 premières étapes (rôle
+// Vue Position : avancée des élèves dans les 8 premières étapes (rôle
 // etudiant, parcours_legacy non vrai, hors comptes fake, plan autre que
 // 'gratuit', inscrits depuis la mise en ligne du nouvel onboarding).
 // Chaque étape est évaluée seule ; date de franchissement :
 // 0. Moment fixé (ACT-128) : user_profile.premiere_session_at, moment de la
 //    première séance fixé par le client (souvent dans le futur) ;
 // 1. Objectif : parcours_eleve.created_at (la plus ancienne) ;
-// 2. QCM de positionnement : parcours_eleve.positionnement_at ;
-// 3. Référent : user_profile.agora_valide_at, sinon création du plus ancien
-//    référent lié (anciens élèves, passés avant l'étape Agora), hors relation
-//    'moi' (l'élève lui-même, ajouté automatiquement) ;
-// 4. Script #1 : user_profile.script1_ouvert_at ;
-// 5. 1er entraînement : min(entrainement.date_creation) ;
-// 6. 1re session : min(session.date) ;
-// 6 bis. Séance au moment fixé (ACT-128) : une session dont la date est le
+// 2. Test : parcours_eleve.positionnement_at (présentation du parcours et
+//    test de positionnement de l'onboarding v2) ;
+// 3. Onboarding terminé : user_profile.onboarding_termine_at (« C'est parti »
+//    de l'écran Positionnement) ;
+// 4. 1er entraînement : min(entrainement.date_creation) ;
+// 5. 1re session : min(session.date) ;
+// 6. Séance au moment fixé (ACT-128) : une session dont la date est le
 //    jour (Paris) de premiere_session_at ;
 // 7. 1er entraînement validé : min(entrainement.termine_at), quel que soit
 //    le résultat (succès, échec ou corrigé).
@@ -234,7 +233,7 @@ export async function chargerSituationAction(): Promise<Situation> {
 // Tables lues en entier (droits admin) puis filtrées ici : pas de liste
 // d'identifiants dans l'adresse des requêtes.
 
-const ETAPES = 9
+const ETAPES = 8
 const JOURS_TERMINE_VISIBLE = 7
 // Mise en ligne du nouvel onboarding : 06/11/2026 à 00:00, heure de Paris
 // (UTC+1 en novembre). Les inscrits d'avant n'y sont jamais passés.
@@ -245,9 +244,9 @@ export type ElevePosition = {
   nom: string
   plan: string
   inscritLe: string
-  // 9 dates de franchissement (ISO, ou AAAA-MM-JJ pour les sessions) ; null : non faite.
-  // Ordre : moment fixé (ACT-128, date de la séance prévue, souvent future), objectif, QCM,
-  // référent, script #1, 1er entraînement, 1re session, séance au moment fixé, 1er entraînement validé.
+  // 8 dates de franchissement (ISO, ou AAAA-MM-JJ pour les sessions) ; null : non faite.
+  // Ordre : moment fixé (ACT-128, date de la séance prévue, souvent future), objectif, test,
+  // onboarding terminé, 1er entraînement, 1re session, séance au moment fixé, 1er entraînement validé.
   etapes: (string | null)[]
   // Jours depuis la plus récente date de franchissement (ou l'inscription), moment fixé exclu
   bloqueDepuis: number
@@ -298,8 +297,7 @@ type ProfilPosition = {
   pseudo: string | null
   plan: string | null
   created_at: string | null
-  agora_valide_at: string | null
-  script1_ouvert_at: string | null
+  onboarding_termine_at: string | null
   premiere_session_at: string | null
 }
 
@@ -310,11 +308,11 @@ export async function chargerPositionAction(): Promise<Position> {
   const taux: TauxPassage = { inscrits: 0, franchis: Array(ETAPES).fill(0) }
 
   try {
-    const [profils, fakesRes, parcours, entrainements, sessions, liens] = await Promise.all([
+    const [profils, fakesRes, parcours, entrainements, sessions] = await Promise.all([
       toutLire<ProfilPosition>((de, a) =>
         supabase
           .from('user_profile')
-          .select('id, prenom, nom, pseudo, plan, created_at, agora_valide_at, script1_ouvert_at, premiere_session_at')
+          .select('id, prenom, nom, pseudo, plan, created_at, onboarding_termine_at, premiere_session_at')
           .eq('role', 'etudiant')
           .or('parcours_legacy.is.null,parcours_legacy.eq.false')
           .order('id')
@@ -330,9 +328,6 @@ export async function chargerPositionAction(): Promise<Position> {
       toutLire<{ date: string; entrainement: { user_id: string } | null }>((de, a) =>
         supabase.from('session').select('date, entrainement!inner(user_id)').order('id').range(de, a),
       ),
-      toutLire<{ eleve_id: string; referent: { created_at: string | null; relation: string | null } | null }>((de, a) =>
-        supabase.from('referent_eleve').select('eleve_id, referent ( created_at, relation )').order('id').range(de, a),
-      ),
     ])
     if (fakesRes.error) throw new Error(fakesRes.error.message)
     const fakes = new Set(((fakesRes.data ?? []) as { user_id: string }[]).map((f) => f.user_id))
@@ -342,11 +337,6 @@ export async function chargerPositionAction(): Promise<Position> {
     for (const p of parcours) {
       objectif.set(p.user_id, plusTot(objectif.get(p.user_id), p.created_at))
       qcm.set(p.user_id, plusTot(qcm.get(p.user_id), p.positionnement_at))
-    }
-    const referent = new Map<string, string | null>()
-    for (const l of liens) {
-      if (!l.referent || l.referent.relation === 'moi') continue
-      referent.set(l.eleve_id, plusTot(referent.get(l.eleve_id), l.referent.created_at))
     }
     const premierEnt = new Map<string, string | null>()
     const premierTermine = new Map<string, string | null>()
@@ -377,8 +367,7 @@ export async function chargerPositionAction(): Promise<Position> {
         p.premiere_session_at,
         objectif.get(p.id) ?? null,
         qcm.get(p.id) ?? null,
-        p.agora_valide_at ?? referent.get(p.id) ?? null,
-        p.script1_ouvert_at,
+        p.onboarding_termine_at,
         premierEnt.get(p.id) ?? null,
         premiereSession.get(p.id) ?? null,
         jourFixe && joursSession.get(p.id)?.has(jourFixe) ? jourFixe : null,

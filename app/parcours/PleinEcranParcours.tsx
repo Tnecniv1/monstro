@@ -17,6 +17,7 @@ import {
   VIOLET_FOND,
 } from './couleursFrise'
 import { jakarta } from './police'
+import { AXE, Etiquette, LARGEUR_FRISE, LigneFrise, PointArrivee, PointDepart } from './FriseVerticale'
 
 // Bouton « Plein écran » du bloc Parcours et sa fenêtre « Mon parcours » :
 // fenêtre centrée de 390px sur la page assombrie, fermée par la croix, Échap
@@ -31,9 +32,6 @@ const STATUT: Record<EtapeFrise['statut'], { texte: string; couleur: string }> =
   terminee: { texte: 'Terminée', couleur: '#69707D' },
   a_venir: { texte: 'À venir', couleur: '#69707D' },
 }
-
-const LARGEUR_FRISE = 44
-const AXE = 11 // left de la ligne de 2px : centre à 12px (ronds de 24px)
 
 const ERREURS: Record<string, string> = {
   parcours_termine: 'Ton parcours est terminé : tu ne peux plus ajouter de feuille.',
@@ -282,25 +280,7 @@ function VueFrise({
         )}
 
         <ol>
-          <li className="flex items-center">
-            <div className="relative self-stretch shrink-0" style={{ width: LARGEUR_FRISE }}>
-              <span
-                aria-hidden
-                className="absolute bottom-0 top-1/2 w-[2px]"
-                style={{ left: AXE, background: couleurSegment(etapes[0].statut) }}
-              />
-              <span
-                aria-hidden
-                className="absolute left-0 top-1/2 h-6 w-6 -translate-y-1/2 rounded-full"
-                style={{ background: VIOLET, boxShadow: `0 0 0 5px ${VIOLET_FOND}` }}
-              />
-            </div>
-            <p className="py-2.5 text-sm">
-              <span className="text-xs font-semibold uppercase tracking-wide text-text-muted">Départ</span>
-              <span className="text-text-muted"> · </span>
-              <span className="font-semibold">Positionnement</span>
-            </p>
-          </li>
+          <PointDepart libelle="Positionnement" segmentBas={couleurSegment(etapes[0].statut)} />
 
           {etapes.map((e, i) => (
             <CarteEtape
@@ -310,25 +290,7 @@ function VueFrise({
             />
           ))}
 
-          <li className="flex items-center">
-            <div className="relative self-stretch shrink-0" style={{ width: LARGEUR_FRISE }}>
-              <span
-                aria-hidden
-                className="absolute bottom-1/2 top-0 w-[2px]"
-                style={{ left: AXE, background: versArrivee }}
-              />
-              <span
-                aria-hidden
-                className="absolute left-0 top-1/2 h-6 w-6 -translate-y-1/2 rounded-full border-2 bg-white"
-                style={{ borderColor: VIOLET }}
-              />
-            </div>
-            <p className="min-w-0 py-2.5 text-sm">
-              <span className="text-xs font-semibold uppercase tracking-wide text-text-muted">Arrivée</span>
-              <span className="text-text-muted"> · </span>
-              <span className="font-semibold">Objectif {objectif}</span>
-            </p>
-          </li>
+          <PointArrivee libelle={`Objectif ${objectif}`} segmentHaut={versArrivee} />
         </ol>
       </div>
 
@@ -507,49 +469,34 @@ function CarteEtape({ etape, segmentBas }: { etape: EtapeFrise; segmentBas: stri
   const statut = STATUT[etape.statut]
   const courante = etape.statut === 'en_cours'
   return (
-    <li className="flex" aria-current={courante ? 'step' : undefined}>
-      <div aria-hidden className="relative shrink-0" style={{ width: LARGEUR_FRISE }}>
-        <span className="absolute top-0 h-1/2 w-[2px]" style={{ left: AXE, background: couleur }} />
-        <span className="absolute bottom-0 top-1/2 w-[2px]" style={{ left: AXE, background: segmentBas }} />
-        <span className="absolute right-0 top-1/2 h-[2px] -translate-y-1/2" style={{ left: AXE, background: couleur }} />
-      </div>
-      <div className="min-w-0 flex-1 py-1.5">
-        <div
-          className="space-y-1.5 rounded-[14px] border bg-white px-3 py-3"
-          style={{ borderColor: courante ? VIOLET : BORDURE }}
-        >
-          <div className="flex items-baseline justify-between gap-2">
-            <span
-              className={`${etape.examen ? 'line-clamp-2' : 'truncate'} text-sm font-semibold`}
-              title={etape.titre}
-            >
-              {etape.titre}
-            </span>
-            <span className="shrink-0 text-xs font-semibold" style={{ color: statut.couleur }}>
-              {statut.texte}
-            </span>
-          </div>
-          <p className="flex items-center gap-1.5 text-xs text-text-muted">
-            {courante ? `${etape.faits} / ${etape.total} exercices` : exercices(etape.total)}
-            {etape.examen && <Etiquette texte="Examen" couleur={VIOLET} fond={VIOLET_FOND} />}
-            {etape.consolidation && (
-              <Etiquette texte="Consolidation" couleur={CONSOLIDATION_TEXTE} fond={CONSOLIDATION_FOND} />
-            )}
-          </p>
-          <div className="h-[5px] w-full overflow-hidden rounded-full bg-track">
-            <div className="h-full rounded-full" style={{ width: `${etape.pct}%`, background: VIOLET }} />
-          </div>
+    <LigneFrise couleur={couleur} segmentBas={segmentBas} courante={courante}>
+      <div
+        className="space-y-1.5 rounded-[14px] border bg-white px-3 py-3"
+        style={{ borderColor: courante ? VIOLET : BORDURE }}
+      >
+        <div className="flex items-baseline justify-between gap-2">
+          <span
+            className={`${etape.examen ? 'line-clamp-2' : 'truncate'} text-sm font-semibold`}
+            title={etape.titre}
+          >
+            {etape.titre}
+          </span>
+          <span className="shrink-0 text-xs font-semibold" style={{ color: statut.couleur }}>
+            {statut.texte}
+          </span>
+        </div>
+        <p className="flex items-center gap-1.5 text-xs text-text-muted">
+          {courante ? `${etape.faits} / ${etape.total} exercices` : exercices(etape.total)}
+          {etape.examen && <Etiquette texte="Examen" couleur={VIOLET} fond={VIOLET_FOND} />}
+          {etape.consolidation && (
+            <Etiquette texte="Consolidation" couleur={CONSOLIDATION_TEXTE} fond={CONSOLIDATION_FOND} />
+          )}
+        </p>
+        <div className="h-[5px] w-full overflow-hidden rounded-full bg-track">
+          <div className="h-full rounded-full" style={{ width: `${etape.pct}%`, background: VIOLET }} />
         </div>
       </div>
-    </li>
-  )
-}
-
-function Etiquette({ texte, couleur, fond }: { texte: string; couleur: string; fond: string }) {
-  return (
-    <span className="rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ color: couleur, background: fond }}>
-      {texte}
-    </span>
+    </LigneFrise>
   )
 }
 
