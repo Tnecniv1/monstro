@@ -69,13 +69,18 @@ const FeuilleMethode = dynamic(() => import('./FeuilleMethode'), { ssr: false })
 // Vidéo « La structure d'un entraînement » (videoMethode, app/page.tsx :
 // élève sans aucune session) : la feuille « Ta méthode » s'ouvre seule une
 // fois si video_methode_vue_at est null (dès qu'aucun autre panneau n'est
-// ouvert) ; sa fermeture écrit video_methode_vue_at. Pastille sous la ligne
+// ouvert) ; sa fermeture écrit video_methode_vue_at. Tant que la vidéo n'a
+// pas été regardée jusqu'au bout (video_methode_finie_at null), la feuille
+// ne se ferme que par « J'ai compris » une fois la fin signalée par le
+// lecteur (video_methode_finie_at écrit alors) ou par « Passer » après 90 s
+// (FeuilleMethode.tsx). Pastille sous la ligne
 // de la feuille (pas en lecture ni sur l'état vide) qui la rouvre ; ✕ la
 // masque sur cet appareil (localStorage). Dès qu'une session existe,
 // videoMethode vaut null : ni feuille ni pastille.
 
-// Vidéo méthode : null = rien à montrer ; vueAt = video_methode_vue_at.
-export type VideoMethode = { vueAt: string | null } | null
+// Vidéo méthode : null = rien à montrer ; vueAt = video_methode_vue_at ;
+// finieAt = video_methode_finie_at.
+export type VideoMethode = { vueAt: string | null; finieAt: string | null } | null
 
 const VERT = '#16784C'
 const VERT_FOND = '#E7F6EE'
@@ -146,6 +151,9 @@ export default function EcranExercice({
   const [methode, setMethode] = useState(false)
   const [methodeAutoFaite, setMethodeAutoFaite] = useState(false)
   const methodeEcrite = useRef(false)
+  // Vidéo regardée jusqu'au bout : déjà en base, ou fin signalée ici.
+  const [methodeFinieIci, setMethodeFinieIci] = useState(false)
+  const methodeFinie = !!videoMethode?.finieAt || methodeFinieIci
   const [pastilleMasquee, setPastilleMasquee] = useState<boolean | null>(null)
   const autrePanneau = menu || suggestion !== null || grille !== null
   useEffect(() => {
@@ -185,6 +193,20 @@ export default function EcranExercice({
       .eq('id', userId)
       .is('video_methode_vue_at', null)
     if (error) console.error('[écran exercice] video_methode_vue_at', error.message)
+  }
+
+  // Fin de la vidéo signalée par le lecteur : fermeture libérée tout de suite,
+  // video_methode_finie_at écrit (s'il était null), une seule fois ; un échec
+  // est journalisé.
+  async function videoFinie() {
+    if (methodeFinie) return
+    setMethodeFinieIci(true)
+    const { error } = await createClient()
+      .from('user_profile')
+      .update({ video_methode_finie_at: new Date().toISOString() })
+      .eq('id', userId)
+      .is('video_methode_finie_at', null)
+    if (error) console.error('[écran exercice] video_methode_finie_at', error.message)
   }
 
   const idAffiche = enLecture ? lu?.bilan.id ?? null : exercice?.entrainement?.id ?? null
@@ -538,7 +560,7 @@ export default function EcranExercice({
         />
       )}
 
-      {methode && <FeuilleMethode onFermee={methodeFermee} />}
+      {methode && <FeuilleMethode finie={methodeFinie} onFinie={videoFinie} onFermee={methodeFermee} />}
     </div>
   )
 }

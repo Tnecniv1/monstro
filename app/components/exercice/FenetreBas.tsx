@@ -64,14 +64,19 @@ const FenetreBas = forwardRef<
     onDemandeFermeture?: () => void
     // Fond et Échap gérés par le contenu (menu du + : clic extérieur, Échap).
     fermetureParContenu?: boolean
+    // Fermeture bloquée : fond, Échap et glissement ne demandent pas la
+    // fermeture (la feuille glissée revient à sa place).
+    bloquee?: boolean
     aspect?: AspectFenetre
     children: ReactNode
   }
->(function FenetreBas({ centre, label, onDemandeFermeture, fermetureParContenu = false, aspect, children }, ref) {
+>(function FenetreBas({ centre, label, onDemandeFermeture, fermetureParContenu = false, bloquee = false, aspect, children }, ref) {
   const panneauRef = useRef<HTMLDivElement>(null)
   const fondRef = useRef<HTMLDivElement>(null)
   const demandeRef = useRef(onDemandeFermeture)
   demandeRef.current = onDemandeFermeture
+  const bloqueeRef = useRef(bloquee)
+  bloqueeRef.current = bloquee
   const [monte, setMonte] = useState(false)
   useEffect(() => setMonte(true), [])
 
@@ -109,7 +114,7 @@ const FenetreBas = forwardRef<
   useEffect(() => {
     if (fermetureParContenu) return
     function touche(e: KeyboardEvent) {
-      if (e.key === 'Escape') demandeRef.current?.()
+      if (e.key === 'Escape' && !bloqueeRef.current) demandeRef.current?.()
     }
     document.addEventListener('keydown', touche)
     return () => document.removeEventListener('keydown', touche)
@@ -133,7 +138,7 @@ const FenetreBas = forwardRef<
     glisse.current = null
     const p = panneauRef.current
     if (!p) return
-    if (e.clientY - g.y > SEUIL_FERMETURE && e.type === 'pointerup') {
+    if (e.clientY - g.y > SEUIL_FERMETURE && e.type === 'pointerup' && !bloqueeRef.current) {
       demandeRef.current?.()
       return
     }
@@ -151,7 +156,7 @@ const FenetreBas = forwardRef<
         aria-hidden
         className="absolute inset-0 bg-[#111827]/45"
         style={aspect?.voile ? { background: aspect.voile } : undefined}
-        onClick={fermetureParContenu ? undefined : () => demandeRef.current?.()}
+        onClick={fermetureParContenu ? undefined : () => !bloqueeRef.current && demandeRef.current?.()}
       />
       {centre ? (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">

@@ -52,10 +52,16 @@ export default async function HomePage({
 
   const { data } = await supabase
     .from('user_profile')
-    .select('pseudo, role, avatar_url, confidentiel, video_methode_vue_at')
+    .select('pseudo, role, avatar_url, confidentiel, video_methode_vue_at, video_methode_finie_at')
     .eq('id', user.id)
     .single()
-  const profile = data as (UserProfile & { confidentiel: boolean | null; video_methode_vue_at: string | null }) | null
+  const profile = data as
+    | (UserProfile & {
+        confidentiel: boolean | null
+        video_methode_vue_at: string | null
+        video_methode_finie_at: string | null
+      })
+    | null
 
   // Nouvel écran Exercice (en test, lib/featureFlags.ts) : barre latérale et
   // écran Exercice ; ?lecture=<id> : un exercice passé, en lecture (celui en
@@ -258,7 +264,7 @@ export default async function HomePage({
 async function chargerVideoMethode(
   supabase: ReturnType<typeof createClient>,
   userId: string,
-  profile: { role?: string | null; video_methode_vue_at: string | null } | null,
+  profile: { role?: string | null; video_methode_vue_at: string | null; video_methode_finie_at: string | null } | null,
 ): Promise<VideoMethode> {
   if (profile?.role !== 'etudiant') return null
   const { count, error } = await supabase
@@ -269,5 +275,7 @@ async function chargerVideoMethode(
     console.error('[accueil] sessions (vidéo méthode)', error?.message ?? 'compte absent')
     return null
   }
-  return count === 0 ? { vueAt: profile.video_methode_vue_at ?? null } : null
+  return count === 0
+    ? { vueAt: profile.video_methode_vue_at ?? null, finieAt: profile.video_methode_finie_at ?? null }
+    : null
 }

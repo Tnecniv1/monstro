@@ -1,10 +1,10 @@
 import { chargerPositionAction } from './suiviActions'
 
-// Vue Position de /suivi : avancée des élèves dans les 8 premières étapes
+// Vue Position de /suivi : avancée des élèves dans les 9 premières étapes
 // (calcul dans suiviActions.ts, chargerPositionAction), relue à chaque
 // chargement de la vue. Même carte que la vue Situation : en-tête (noms des
 // étapes, « Bloqué depuis »), puis une ligne par élève : nom, inscription et
-// plan, 8 cases (pleine : étape franchie, date au survol), « N j » depuis le
+// plan, 9 cases (pleine : étape franchie, date au survol), « N j » depuis le
 // dernier franchissement (rouge au-delà de 3 jours) ou « Terminé ».
 // Au-dessus de l'en-tête : taux de passage de chaque étape, sur les
 // inscrits du nouvel onboarding, dans la même grille.
@@ -15,6 +15,7 @@ const ETAPES = [
   'Objectif',
   'Test',
   'Onboarding terminé',
+  'Vidéo finie',
   '1er entraînement',
   '1re session',
   'Séance au moment fixé',

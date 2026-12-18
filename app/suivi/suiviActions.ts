@@ -212,7 +212,7 @@ export async function chargerSituationAction(): Promise<Situation> {
 }
 
 // ---------------------------------------------------------------------------
-// Vue Position : avancée des élèves dans les 8 premières étapes (rôle
+// Vue Position : avancée des élèves dans les 9 premières étapes (rôle
 // etudiant, parcours_legacy non vrai, hors comptes fake, plan autre que
 // 'gratuit', inscrits depuis la mise en ligne du nouvel onboarding).
 // Chaque étape est évaluée seule ; date de franchissement :
@@ -223,17 +223,19 @@ export async function chargerSituationAction(): Promise<Situation> {
 //    test de positionnement de l'onboarding v2) ;
 // 3. Onboarding terminé : user_profile.onboarding_termine_at (« C'est parti »
 //    de l'écran Positionnement) ;
-// 4. 1er entraînement : min(entrainement.date_creation) ;
-// 5. 1re session : min(session.date) ;
-// 6. Séance au moment fixé (ACT-128) : une session dont la date est le
+// 4. Vidéo finie (ACT-128) : user_profile.video_methode_finie_at (vidéo
+//    « La structure d'un entraînement » regardée jusqu'au bout) ;
+// 5. 1er entraînement : min(entrainement.date_creation) ;
+// 6. 1re session : min(session.date) ;
+// 7. Séance au moment fixé (ACT-128) : une session dont la date est le
 //    jour (Paris) de premiere_session_at ;
-// 7. 1er entraînement validé : min(entrainement.termine_at), quel que soit
+// 8. 1er entraînement validé : min(entrainement.termine_at), quel que soit
 //    le résultat (succès, échec ou corrigé).
 // Affichés : dernière étape (1er entraînement validé) non franchie, ou franchie il y a 7 jours ou moins.
 // Tables lues en entier (droits admin) puis filtrées ici : pas de liste
 // d'identifiants dans l'adresse des requêtes.
 
-const ETAPES = 8
+const ETAPES = 9
 const JOURS_TERMINE_VISIBLE = 7
 // Mise en ligne du nouvel onboarding : 06/11/2026 à 00:00, heure de Paris
 // (UTC+1 en novembre). Les inscrits d'avant n'y sont jamais passés.
@@ -244,9 +246,9 @@ export type ElevePosition = {
   nom: string
   plan: string
   inscritLe: string
-  // 8 dates de franchissement (ISO, ou AAAA-MM-JJ pour les sessions) ; null : non faite.
+  // 9 dates de franchissement (ISO, ou AAAA-MM-JJ pour les sessions) ; null : non faite.
   // Ordre : moment fixé (ACT-128, date de la séance prévue, souvent future), objectif, test,
-  // onboarding terminé, 1er entraînement, 1re session, séance au moment fixé, 1er entraînement validé.
+  // onboarding terminé, vidéo finie, 1er entraînement, 1re session, séance au moment fixé, 1er entraînement validé.
   etapes: (string | null)[]
   // Jours depuis la plus récente date de franchissement (ou l'inscription), moment fixé exclu
   bloqueDepuis: number
@@ -298,6 +300,7 @@ type ProfilPosition = {
   plan: string | null
   created_at: string | null
   onboarding_termine_at: string | null
+  video_methode_finie_at: string | null
   premiere_session_at: string | null
 }
 
@@ -312,7 +315,7 @@ export async function chargerPositionAction(): Promise<Position> {
       toutLire<ProfilPosition>((de, a) =>
         supabase
           .from('user_profile')
-          .select('id, prenom, nom, pseudo, plan, created_at, onboarding_termine_at, premiere_session_at')
+          .select('id, prenom, nom, pseudo, plan, created_at, onboarding_termine_at, video_methode_finie_at, premiere_session_at')
           .eq('role', 'etudiant')
           .or('parcours_legacy.is.null,parcours_legacy.eq.false')
           .order('id')
@@ -368,6 +371,7 @@ export async function chargerPositionAction(): Promise<Position> {
         objectif.get(p.id) ?? null,
         qcm.get(p.id) ?? null,
         p.onboarding_termine_at,
+        p.video_methode_finie_at,
         premierEnt.get(p.id) ?? null,
         premiereSession.get(p.id) ?? null,
         jourFixe && joursSession.get(p.id)?.has(jourFixe) ? jourFixe : null,
